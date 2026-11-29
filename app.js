@@ -1520,10 +1520,8 @@ function renderHoldingsTable() {
     g.totalAnnualFwdDiv = Fin.round(g.totalAnnualFwdDiv + (h.annualForwardDivBase || 0), 2);
   });
 
-  const sortedGroups = Object.values(groupsMap).sort((a, b) => {
-    if (a.isEtf !== b.isEtf) return a.isEtf ? -1 : 1;
-    return a.sector.localeCompare(b.sector, undefined, { sensitivity: 'base' });
-  });
+  const sortedGroups = Object.values(groupsMap).sort((a, b) => compareSectorsByUserOrder(a.sector, b.sector, a.isEtf, b.isEtf));
+  const visibleHoldingsSectors = sortedGroups.map(g => g.sector);
 
   sortedGroups.forEach(group => {
     const getHoldingsSortVal = (h, col) => {
@@ -1606,13 +1604,19 @@ function renderHoldingsTable() {
     }`;
     headerTr.setAttribute('data-sector-group', group.sector);
     headerTr.setAttribute('aria-expanded', String(!isCollapsed));
-    headerTr.addEventListener('click', () => toggleHoldingsSector(group.sector));
+    headerTr.addEventListener('click', (e) => {
+      if (e.target.closest('.sector-drag-handle')) return;
+      toggleHoldingsSector(group.sector);
+    });
 
     headerTr.innerHTML = `
       <td class="py-1 sm:py-1.5 px-2.5 sm:px-3 sticky-col-mobile max-w-[142px] sm:max-w-none ${
         group.isEtf ? 'bg-emerald-50 dark:bg-slate-900' : 'bg-slate-100 dark:bg-slate-800'
       }">
         <div class="flex items-center gap-1.5 sm:gap-2 min-w-0">
+          <span class="sector-drag-handle touch-none cursor-grab active:cursor-grabbing px-0.5 py-1 text-slate-400 hover:text-indigo-500 shrink-0" title="Drag to reorder sector">
+            <i class="fa-solid fa-grip-vertical text-[10px]"></i>
+          </span>
           <span class="w-4 h-4 sm:w-5 sm:h-5 rounded bg-white/80 dark:bg-slate-700/80 border border-slate-200 dark:border-slate-600 flex items-center justify-center text-[9px] sm:text-[10px] text-slate-600 dark:text-slate-300 shrink-0">
             <i class="fa-solid ${isCollapsed ? 'fa-chevron-right' : 'fa-chevron-down'}"></i>
           </span>
@@ -1682,6 +1686,7 @@ function renderHoldingsTable() {
       </td>
     `;
     tbody.appendChild(headerTr);
+    attachSectorDragHandlers(headerTr, group.sector, tbody, 'data-sector-group', () => visibleHoldingsSectors);
 
     {
       group.items.forEach(h => {
@@ -2334,10 +2339,8 @@ function renderWatchlistAndFundamentals() {
         }
       });
 
-      const sortedGroups = Object.values(groupsMap).sort((a, b) => {
-        if (a.isEtf !== b.isEtf) return a.isEtf ? -1 : 1;
-        return a.sector.localeCompare(b.sector, undefined, { sensitivity: 'base' });
-      });
+      const sortedGroups = Object.values(groupsMap).sort((a, b) => compareSectorsByUserOrder(a.sector, b.sector, a.isEtf, b.isEtf));
+      const visibleWlSectors = sortedGroups.map(g => g.sector);
 
       sortedGroups.forEach(group => {
         const getWatchlistSortVal = (item, col) => {
@@ -2392,13 +2395,19 @@ function renderWatchlistAndFundamentals() {
         }`;
         headerTr.setAttribute('data-wl-sector-group', group.sector);
         headerTr.setAttribute('aria-expanded', String(!isCollapsed));
-        headerTr.addEventListener('click', () => toggleWatchlistSector(group.sector));
+        headerTr.addEventListener('click', (e) => {
+          if (e.target.closest('.sector-drag-handle')) return;
+          toggleWatchlistSector(group.sector);
+        });
 
         headerTr.innerHTML = `
           <td class="py-1 sm:py-1.5 px-2.5 sm:px-3 sticky-col-mobile max-w-[142px] sm:max-w-none ${
             group.isEtf ? 'bg-emerald-50 dark:bg-slate-900' : 'bg-slate-100 dark:bg-slate-800'
           }">
             <div class="flex items-center gap-1.5 sm:gap-2 min-w-0">
+              <span class="sector-drag-handle touch-none cursor-grab active:cursor-grabbing px-0.5 py-1 text-slate-400 hover:text-indigo-500 shrink-0" title="Drag to reorder sector">
+                <i class="fa-solid fa-grip-vertical text-[10px]"></i>
+              </span>
               <span class="w-4 h-4 sm:w-5 sm:h-5 rounded bg-white/80 dark:bg-slate-700/80 border border-slate-200 dark:border-slate-600 flex items-center justify-center text-[9px] sm:text-[10px] text-slate-600 dark:text-slate-300 shrink-0">
                 <i class="fa-solid ${isCollapsed ? 'fa-chevron-right' : 'fa-chevron-down'}"></i>
               </span>
@@ -2425,6 +2434,7 @@ function renderWatchlistAndFundamentals() {
           </td>
         `;
         wlTbody.appendChild(headerTr);
+        attachSectorDragHandlers(headerTr, group.sector, wlTbody, 'data-wl-sector-group', () => visibleWlSectors);
 
         {
           group.items.forEach(({ w, curPrice, wm, secName, compName }) => {
@@ -5488,10 +5498,213 @@ function renderAnnualTradeScorecard() {
 window.renderAnnualTradeScorecard = renderAnnualTradeScorecard;
 
 // =========================================================================
-// v3.9.3: PERIODIC BUY & SELL ACTIVITY MATRIX (MONTHLY / QUARTERLY / YEARLY · BY TICKER / BY SECTOR)
+// =========================================================================
+// v3.11.0: CUSTOMIZABLE SECTOR ORDERING (DESKTOP + MOBILE TOUCH DRAG & DROP)
+// =========================================================================
+const SECTOR_ORDER_STORAGE_KEY = 'MYPORTFOLIO_SECTOR_ORDER_V1';
+
+function getSavedSectorOrder() {
+  if (Array.isArray(state?.settings?.sectorOrder) && state.settings.sectorOrder.length > 0) {
+    return state.settings.sectorOrder;
+  }
+  try {
+    const raw = localStorage.getItem(SECTOR_ORDER_STORAGE_KEY);
+    if (raw) {
+      const parsed = JSON.parse(raw);
+      if (Array.isArray(parsed) && parsed.length > 0) {
+        if (state && state.settings) state.settings.sectorOrder = parsed;
+        return parsed;
+      }
+    }
+  } catch (e) {}
+  return [];
+}
+
+function compareSectorsByUserOrder(secA, secB, isEtfA = false, isEtfB = false) {
+  const order = getSavedSectorOrder();
+  if (order.length > 0) {
+    const iA = order.indexOf(secA);
+    const iB = order.indexOf(secB);
+    if (iA !== -1 && iB !== -1) return iA - iB;
+    if (iA !== -1) return -1;
+    if (iB !== -1) return 1;
+  }
+  if (isEtfA !== isEtfB) return isEtfA ? -1 : 1;
+  return String(secA || '').localeCompare(String(secB || ''), undefined, { sensitivity: 'base' });
+}
+
+function applySectorReorder(draggedSector, targetSector, placeAfter = false, visibleSectors = []) {
+  if (!draggedSector || !targetSector || draggedSector === targetSector) return;
+  const baseOrder = [...getSavedSectorOrder()];
+  (visibleSectors || []).forEach(s => {
+    if (s && !baseOrder.includes(s)) baseOrder.push(s);
+  });
+  if (!baseOrder.includes(draggedSector)) baseOrder.push(draggedSector);
+  if (!baseOrder.includes(targetSector)) baseOrder.push(targetSector);
+
+  const withoutDragged = baseOrder.filter(s => s !== draggedSector);
+  let targetIdx = withoutDragged.indexOf(targetSector);
+  if (targetIdx === -1) return;
+  if (placeAfter) targetIdx += 1;
+  withoutDragged.splice(targetIdx, 0, draggedSector);
+
+  if (state && state.settings) {
+    state.settings.sectorOrder = withoutDragged;
+  }
+  try {
+    localStorage.setItem(SECTOR_ORDER_STORAGE_KEY, JSON.stringify(withoutDragged));
+  } catch (e) {}
+  if (typeof saveState === 'function') saveState(true);
+  if (typeof renderHoldingsTable === 'function') renderHoldingsTable();
+  if (typeof renderWatchlistTable === 'function') renderWatchlistTable();
+  if (typeof renderMonthlyTradeMatrix === 'function') renderMonthlyTradeMatrix();
+  if (typeof showToast === 'function') showToast(`Moved "${draggedSector}" ${placeAfter ? 'below' : 'above'} "${targetSector}"`, 'info');
+}
+
+var _activeSectorDragState = { sector: null, attrName: null, containerEl: null };
+
+function clearSectorDropHighlights(containerEl) {
+  if (!containerEl) return;
+  containerEl.querySelectorAll('.sector-drop-above, .sector-drop-below, .sector-dragging-row').forEach(el => {
+    el.classList.remove('sector-drop-above', 'sector-drop-below', 'sector-dragging-row', 'border-t-2', 'border-b-2', 'border-indigo-500', 'opacity-50');
+  });
+}
+
+function attachSectorDragHandlers(rowEl, sectorName, containerEl, attrName, getVisibleSectorsFn) {
+  if (!rowEl || !sectorName || !containerEl) return;
+  rowEl.setAttribute('draggable', 'true');
+
+  const handleEl = rowEl.querySelector('.sector-drag-handle');
+  if (handleEl) {
+    handleEl.addEventListener('click', (e) => {
+      e.stopPropagation();
+    });
+  }
+
+  // Desktop HTML5 Drag & Drop
+  rowEl.addEventListener('dragstart', (e) => {
+    _activeSectorDragState = { sector: sectorName, attrName, containerEl };
+    rowEl.classList.add('sector-dragging-row', 'opacity-50');
+    if (e.dataTransfer) {
+      e.dataTransfer.effectAllowed = 'move';
+      try { e.dataTransfer.setData('text/plain', sectorName); } catch (_) {}
+    }
+  });
+
+  rowEl.addEventListener('dragover', (e) => {
+    if (!_activeSectorDragState.sector || _activeSectorDragState.attrName !== attrName) return;
+    if (_activeSectorDragState.sector === sectorName) return;
+    e.preventDefault();
+    if (e.dataTransfer) e.dataTransfer.dropEffect = 'move';
+    const rect = rowEl.getBoundingClientRect();
+    const after = (e.clientY - rect.top) > rect.height / 2;
+    clearSectorDropHighlights(containerEl);
+    rowEl.classList.add(after ? 'sector-drop-below' : 'sector-drop-above', after ? 'border-b-2' : 'border-t-2', 'border-indigo-500');
+  });
+
+  rowEl.addEventListener('dragleave', () => {
+    rowEl.classList.remove('sector-drop-above', 'sector-drop-below', 'border-t-2', 'border-b-2', 'border-indigo-500');
+  });
+
+  rowEl.addEventListener('drop', (e) => {
+    if (!_activeSectorDragState.sector || _activeSectorDragState.attrName !== attrName) return;
+    e.preventDefault();
+    e.stopPropagation();
+    const dragged = _activeSectorDragState.sector;
+    const rect = rowEl.getBoundingClientRect();
+    const after = (e.clientY - rect.top) > rect.height / 2;
+    clearSectorDropHighlights(containerEl);
+    _activeSectorDragState = { sector: null, attrName: null, containerEl: null };
+    if (dragged && dragged !== sectorName) {
+      applySectorReorder(dragged, sectorName, after, getVisibleSectorsFn());
+    }
+  });
+
+  rowEl.addEventListener('dragend', () => {
+    clearSectorDropHighlights(containerEl);
+    _activeSectorDragState = { sector: null, attrName: null, containerEl: null };
+  });
+
+  // Mobile Touch Drag & Drop via grip handle (.sector-drag-handle)
+  if (handleEl) {
+    let touchGhost = null;
+    let lastTargetRow = null;
+    let lastPlaceAfter = false;
+
+    const cleanupTouch = () => {
+      if (touchGhost && touchGhost.parentNode) touchGhost.parentNode.removeChild(touchGhost);
+      touchGhost = null;
+      clearSectorDropHighlights(containerEl);
+      lastTargetRow = null;
+    };
+
+    handleEl.addEventListener('touchstart', (e) => {
+      if (!e.touches || e.touches.length !== 1) return;
+      e.stopPropagation();
+      const t = e.touches[0];
+      rowEl.classList.add('sector-dragging-row', 'opacity-50');
+      touchGhost = document.createElement('div');
+      touchGhost.className = 'fixed z-[9999] pointer-events-none px-3 py-1.5 rounded-lg bg-indigo-600 text-white text-xs font-bold shadow-xl flex items-center gap-1.5 opacity-95';
+      touchGhost.innerHTML = `<i class="fa-solid fa-grip-vertical text-[10px]"></i><span>${sectorName}</span>`;
+      touchGhost.style.left = `${Math.max(8, t.clientX - 40)}px`;
+      touchGhost.style.top = `${Math.max(8, t.clientY - 22)}px`;
+      document.body.appendChild(touchGhost);
+    }, { passive: true });
+
+    handleEl.addEventListener('touchmove', (e) => {
+      if (!touchGhost || !e.touches || e.touches.length !== 1) return;
+      e.preventDefault();
+      e.stopPropagation();
+      const t = e.touches[0];
+      touchGhost.style.left = `${Math.max(8, t.clientX - 40)}px`;
+      touchGhost.style.top = `${Math.max(8, t.clientY - 22)}px`;
+
+      const candidates = Array.from(containerEl.querySelectorAll(`tr[${attrName}]`));
+      let found = null;
+      let placeAfter = false;
+      for (const cand of candidates) {
+        const rect = cand.getBoundingClientRect();
+        if (t.clientY >= rect.top - 8 && t.clientY <= rect.bottom + 8) {
+          found = cand;
+          placeAfter = (t.clientY - rect.top) > rect.height / 2;
+          break;
+        }
+      }
+      clearSectorDropHighlights(containerEl);
+      rowEl.classList.add('sector-dragging-row', 'opacity-50');
+      if (found && found.getAttribute(attrName) !== sectorName) {
+        lastTargetRow = found;
+        lastPlaceAfter = placeAfter;
+        found.classList.add(placeAfter ? 'sector-drop-below' : 'sector-drop-above', placeAfter ? 'border-b-2' : 'border-t-2', 'border-indigo-500');
+      } else {
+        lastTargetRow = null;
+      }
+    }, { passive: false });
+
+    handleEl.addEventListener('touchend', (e) => {
+      if (!touchGhost) return;
+      e.stopPropagation();
+      const targetSec = lastTargetRow ? lastTargetRow.getAttribute(attrName) : null;
+      const after = lastPlaceAfter;
+      cleanupTouch();
+      if (targetSec && targetSec !== sectorName) {
+        applySectorReorder(sectorName, targetSec, after, getVisibleSectorsFn());
+      }
+    });
+
+    handleEl.addEventListener('touchcancel', cleanupTouch);
+  }
+}
+
+window.getSavedSectorOrder = getSavedSectorOrder;
+window.compareSectorsByUserOrder = compareSectorsByUserOrder;
+window.applySectorReorder = applySectorReorder;
+
+// =========================================================================
+// v3.11.0: PERIODIC BUY & SELL ACTIVITY MATRIX (BY SECTOR DEFAULT · TICKERS GROUPED BY SECTOR · DRAG-DROP SECTOR ORDER)
 // =========================================================================
 var tradeMatrixPeriod = 'monthly';
-var tradeMatrixGroup = 'ticker';
+var tradeMatrixGroup = 'sector';
 var tradeMatrixMonths = 12;
 
 window.setTradeMatrixPeriod = function(per) {
@@ -5506,7 +5719,7 @@ window.setTradeMatrixPeriod = function(per) {
 };
 
 window.setTradeMatrixGroup = function(grp) {
-  tradeMatrixGroup = (grp === 'sector') ? 'sector' : 'ticker';
+  tradeMatrixGroup = (grp === 'ticker') ? 'ticker' : 'sector';
   document.querySelectorAll('.matrix-group-btn').forEach(b => {
     const act = b.getAttribute('data-matrix-group') === tradeMatrixGroup;
     b.className = act
@@ -5543,7 +5756,7 @@ function renderMonthlyTradeMatrix() {
   // Determine earliest Buy/Sell date when ALL (0) range is selected
   const now = new Date();
   let earliestYear = now.getFullYear();
-  let earliestMonthIdx = now.getMonth(); // 0-based
+  let earliestMonthIdx = now.getMonth();
   if (allTxs.length > 0) {
     allTxs.forEach(tx => {
       const y = Number(String(tx.date).slice(0, 4));
@@ -5557,7 +5770,6 @@ function renderMonthlyTradeMatrix() {
     });
   }
 
-  // Helper to convert YYYY-MM-DD -> period key
   const toPeriodKey = (dateStr) => {
     const s = String(dateStr || '');
     const y = s.slice(0, 4);
@@ -5601,7 +5813,7 @@ function renderMonthlyTradeMatrix() {
   }
   const periodSet = new Set(periods);
 
-  const rowMap = {};
+  const sectorMap = {};
   const periodTotals = {};
   periods.forEach(p => { periodTotals[p] = { buy: 0, sell: 0, buyCnt: 0, sellCnt: 0 }; });
 
@@ -5609,6 +5821,32 @@ function renderMonthlyTradeMatrix() {
     const h = (portfolio?.allHoldings || []).find(x => x.ticker === sym);
     if (h && typeof getCanonicalHoldingsSector === 'function') return getCanonicalHoldingsSector(h);
     return state?.fundamentals?.[sym]?.sector || MarketAPI.getStaticProfile(sym).sector || 'Equities';
+  };
+
+  const ensureBucket = (map, key, extra = {}) => {
+    if (!map[key]) {
+      map[key] = { key, totalBuy: 0, totalSell: 0, totalVol: 0, cells: {}, ...extra };
+    }
+    return map[key];
+  };
+
+  const addTxToBucket = (bucket, pk, type, amtBase, shares) => {
+    if (!bucket.cells[pk]) {
+      bucket.cells[pk] = { buy: 0, sell: 0, buyCnt: 0, sellCnt: 0, buySh: 0, sellSh: 0 };
+    }
+    const cell = bucket.cells[pk];
+    if (type === 'BUY') {
+      cell.buy = Fin.round(cell.buy + amtBase, 2);
+      cell.buyCnt++;
+      cell.buySh = Fin.round(cell.buySh + shares, 4);
+      bucket.totalBuy = Fin.round(bucket.totalBuy + amtBase, 2);
+    } else {
+      cell.sell = Fin.round(cell.sell + amtBase, 2);
+      cell.sellCnt++;
+      cell.sellSh = Fin.round(cell.sellSh + shares, 4);
+      bucket.totalSell = Fin.round(bucket.totalSell + amtBase, 2);
+    }
+    bucket.totalVol = Fin.round(bucket.totalBuy + bucket.totalSell, 2);
   };
 
   allTxs.forEach(tx => {
@@ -5624,39 +5862,34 @@ function renderMonthlyTradeMatrix() {
     const fees = Number(tx.fees || 0);
     const amtNative = type === 'BUY' ? (shares * price + fees) : Math.max(0, shares * price - fees);
     const amtBase = Fin.round(Fin.convertCurrency(amtNative, curr, baseCurr), 2);
-    const key = tradeMatrixGroup === 'sector' ? resolveSectorForTicker(sym) : sym;
+    const secName = resolveSectorForTicker(sym);
+    const isEtf = typeof MarketAPI !== 'undefined' && typeof MarketAPI.isEtfSector === 'function'
+      ? MarketAPI.isEtfSector(secName, sym, state?.fundamentals?.[sym]?.name || '')
+      : false;
 
-    if (!rowMap[key]) {
-      rowMap[key] = { key, totalBuy: 0, totalSell: 0, totalVol: 0, cells: {} };
-    }
-    if (!rowMap[key].cells[pk]) {
-      rowMap[key].cells[pk] = { buy: 0, sell: 0, buyCnt: 0, sellCnt: 0, buySh: 0, sellSh: 0 };
-    }
-    const cell = rowMap[key].cells[pk];
+    const secBucket = ensureBucket(sectorMap, secName, { isEtf, tickers: {} });
+    addTxToBucket(secBucket, pk, type, amtBase, shares);
+
+    const tkBucket = ensureBucket(secBucket.tickers, sym, { sector: secName });
+    addTxToBucket(tkBucket, pk, type, amtBase, shares);
+
     if (type === 'BUY') {
-      cell.buy = Fin.round(cell.buy + amtBase, 2);
-      cell.buyCnt++;
-      cell.buySh = Fin.round(cell.buySh + shares, 4);
-      rowMap[key].totalBuy = Fin.round(rowMap[key].totalBuy + amtBase, 2);
       periodTotals[pk].buy = Fin.round(periodTotals[pk].buy + amtBase, 2);
       periodTotals[pk].buyCnt++;
     } else {
-      cell.sell = Fin.round(cell.sell + amtBase, 2);
-      cell.sellCnt++;
-      cell.sellSh = Fin.round(cell.sellSh + shares, 4);
-      rowMap[key].totalSell = Fin.round(rowMap[key].totalSell + amtBase, 2);
       periodTotals[pk].sell = Fin.round(periodTotals[pk].sell + amtBase, 2);
       periodTotals[pk].sellCnt++;
     }
-    rowMap[key].totalVol = Fin.round(rowMap[key].totalBuy + rowMap[key].totalSell, 2);
   });
 
-  const rows = Object.values(rowMap).sort((a, b) => b.totalVol - a.totalVol);
-  if (rows.length === 0) {
+  const sortedSectors = Object.values(sectorMap).sort((a, b) => compareSectorsByUserOrder(a.key, b.key, a.isEtf, b.isEtf));
+  if (sortedSectors.length === 0) {
     const rangeMsg = tradeMatrixMonths > 0 ? ` in the last ${tradeMatrixMonths / 12} year(s)` : '';
     box.innerHTML = `<div class="py-8 px-4 text-center text-xs text-slate-400">No Buy or Sell transactions found${rangeMsg}.</div>`;
     return;
   }
+
+  const visibleMatrixSectors = sortedSectors.map(s => s.key);
 
   const fmtCompact = (val) => {
     const abs = Math.abs(val);
@@ -5667,8 +5900,33 @@ function renderMonthlyTradeMatrix() {
 
   const fmtHeader = (p) => {
     if (mode === 'yearly') return p;
-    if (mode === 'quarterly') return p.slice(2); // e.g. '26 Q4'
-    return p.slice(2); // e.g. '26-11'
+    return p.slice(2);
+  };
+
+  const renderCellsHtml = (bucket, labelForTitle, isSubHeader = false) => {
+    let out = '';
+    periods.forEach(p => {
+      const c = bucket.cells[p];
+      if (!c) {
+        out += `<td class="py-1.5 px-2 text-center text-slate-300 dark:text-slate-700">·</td>`;
+      } else {
+        const parts = [];
+        if (c.buy > 0) {
+          const lbl = hideMoney ? `${c.buyCnt}B` : `+${fmtCompact(c.buy)}`;
+          parts.push(`<div class="px-1.5 py-0.5 rounded bg-emerald-500/15 text-emerald-600 dark:text-emerald-400 border border-emerald-500/30 font-mono font-bold text-[10px]" title="BUY ${labelForTitle} (${p}): ${hideMoney ? c.buyCnt + ' order(s)' : Fin.currency(c.buy, false, baseCurr) + ' · ' + Fin.shares(c.buySh) + ' sh'}">${lbl}</div>`);
+        }
+        if (c.sell > 0) {
+          const lbl = hideMoney ? `${c.sellCnt}S` : `-${fmtCompact(c.sell)}`;
+          parts.push(`<div class="px-1.5 py-0.5 rounded bg-rose-500/15 text-rose-600 dark:text-rose-400 border border-rose-500/30 font-mono font-bold text-[10px]" title="SELL ${labelForTitle} (${p}): ${hideMoney ? c.sellCnt + ' order(s)' : Fin.currency(c.sell, false, baseCurr) + ' · ' + Fin.shares(c.sellSh) + ' sh'}">${lbl}</div>`);
+        }
+        out += `<td class="py-1 px-1.5 text-center">${isSubHeader ? `<div class="flex flex-col gap-0.5 items-center opacity-90">${parts.join('')}</div>` : `<div class="flex flex-col gap-0.5 items-center">${parts.join('')}</div>`}</td>`;
+      }
+    });
+    const totParts = [];
+    if (bucket.totalBuy > 0) totParts.push(`<div class="text-emerald-600 dark:text-emerald-400 font-bold">${hideMoney ? 'BUY' : '+' + Fin.currency(bucket.totalBuy, false, baseCurr)}</div>`);
+    if (bucket.totalSell > 0) totParts.push(`<div class="text-rose-500 font-bold">${hideMoney ? 'SELL' : '-' + Fin.currency(bucket.totalSell, false, baseCurr)}</div>`);
+    out += `<td class="py-1.5 px-3 text-right font-mono text-[10.5px] border-l border-slate-100 dark:border-slate-800">${totParts.join('')}</td>`;
+    return out;
   };
 
   const footerLabel = mode === 'yearly' ? 'YEARLY TOTAL' : (mode === 'quarterly' ? 'QUARTERLY TOTAL' : 'MONTHLY TOTAL');
@@ -5676,37 +5934,42 @@ function renderMonthlyTradeMatrix() {
   let htmlStr = `<table class="w-full text-left text-[11px] whitespace-nowrap compact-log-table border-collapse">
     <thead class="sticky top-0 z-10 bg-slate-50 dark:bg-slate-800 text-slate-500 dark:text-slate-400 text-[10px] uppercase font-semibold border-b border-slate-200 dark:border-dark-border">
       <tr>
-        <th class="py-1.5 px-3 sticky left-0 z-20 bg-slate-50 dark:bg-slate-800 border-r border-slate-200 dark:border-slate-700">${tradeMatrixGroup === 'sector' ? 'Sector' : 'Ticker'}</th>`;
+        <th class="py-1.5 px-3 sticky left-0 z-20 bg-slate-50 dark:bg-slate-800 border-r border-slate-200 dark:border-slate-700">${tradeMatrixGroup === 'sector' ? 'Sector' : 'Sector / Ticker'}</th>`;
   periods.forEach(p => {
     htmlStr += `<th class="py-1.5 px-2 text-center font-mono">${fmtHeader(p)}</th>`;
   });
-  htmlStr += `<th class="py-1.5 px-3 text-right font-mono border-l border-slate-200 dark:border-slate-700">Period Total</th></tr></thead><tbody class="divide-y divide-slate-100 dark:divide-slate-800/80">`;
+  htmlStr += `<th class="py-1.5 px-3 text-right font-mono border-l border-slate-200 dark:border-slate-700">Period Total</th></tr></thead><tbody id="trade-matrix-tbody" class="divide-y divide-slate-100 dark:divide-slate-800/80">`;
 
-  rows.forEach(r => {
-    htmlStr += `<tr class="hover:bg-slate-50/70 dark:hover:bg-slate-800/35">
-      <td class="py-1.5 px-3 sticky left-0 z-10 bg-white dark:bg-dark-card font-bold text-slate-900 dark:text-white border-r border-slate-100 dark:border-slate-800">${r.key}</td>`;
-    periods.forEach(p => {
-      const c = r.cells[p];
-      if (!c) {
-        htmlStr += `<td class="py-1.5 px-2 text-center text-slate-300 dark:text-slate-700">·</td>`;
-      } else {
-        const parts = [];
-        if (c.buy > 0) {
-          const lbl = hideMoney ? `${c.buyCnt}B` : `+${fmtCompact(c.buy)}`;
-          parts.push(`<div class="px-1.5 py-0.5 rounded bg-emerald-500/15 text-emerald-600 dark:text-emerald-400 border border-emerald-500/30 font-mono font-bold text-[10px]" title="BUY ${r.key} (${p}): ${hideMoney ? c.buyCnt + ' order(s)' : Fin.currency(c.buy, false, baseCurr) + ' · ' + Fin.shares(c.buySh) + ' sh'}">${lbl}</div>`);
-        }
-        if (c.sell > 0) {
-          const lbl = hideMoney ? `${c.sellCnt}S` : `-${fmtCompact(c.sell)}`;
-          parts.push(`<div class="px-1.5 py-0.5 rounded bg-rose-500/15 text-rose-600 dark:text-rose-400 border border-rose-500/30 font-mono font-bold text-[10px]" title="SELL ${r.key} (${p}): ${hideMoney ? c.sellCnt + ' order(s)' : Fin.currency(c.sell, false, baseCurr) + ' · ' + Fin.shares(c.sellSh) + ' sh'}">${lbl}</div>`);
-        }
-        htmlStr += `<td class="py-1 px-1.5 text-center"><div class="flex flex-col gap-0.5 items-center">${parts.join('')}</div></td>`;
-      }
+  if (tradeMatrixGroup === 'sector') {
+    sortedSectors.forEach(sec => {
+      htmlStr += `<tr data-matrix-sector="${sec.key}" class="hover:bg-slate-50/70 dark:hover:bg-slate-800/35 transition">
+        <td class="py-1.5 px-2.5 sticky left-0 z-10 bg-white dark:bg-dark-card font-bold text-slate-900 dark:text-white border-r border-slate-100 dark:border-slate-800">
+          <div class="flex items-center gap-1.5">
+            <span class="sector-drag-handle touch-none cursor-grab active:cursor-grabbing px-0.5 py-0.5 text-slate-400 hover:text-indigo-500 shrink-0" title="Drag to reorder sector"><i class="fa-solid fa-grip-vertical text-[10px]"></i></span>
+            <span>${sec.key}</span>
+          </div>
+        </td>${renderCellsHtml(sec, sec.key, false)}</tr>`;
     });
-    const totParts = [];
-    if (r.totalBuy > 0) totParts.push(`<div class="text-emerald-600 dark:text-emerald-400 font-bold">${hideMoney ? 'BUY' : '+' + Fin.currency(r.totalBuy, false, baseCurr)}</div>`);
-    if (r.totalSell > 0) totParts.push(`<div class="text-rose-500 font-bold">${hideMoney ? 'SELL' : '-' + Fin.currency(r.totalSell, false, baseCurr)}</div>`);
-    htmlStr += `<td class="py-1.5 px-3 text-right font-mono text-[10.5px] border-l border-slate-100 dark:border-slate-800">${totParts.join('')}</td></tr>`;
-  });
+  } else {
+    sortedSectors.forEach(sec => {
+      const tickerRows = Object.values(sec.tickers).sort((a, b) => b.totalVol - a.totalVol);
+      const secIcon = typeof getSectorIconClass === 'function' ? getSectorIconClass(sec.key, sec.isEtf) : 'fa-layer-group text-slate-400';
+      htmlStr += `<tr data-matrix-sector="${sec.key}" class="${sec.isEtf ? 'bg-emerald-50/60 dark:bg-emerald-950/20' : 'bg-slate-100/80 dark:bg-slate-800/70'} border-y border-slate-200/80 dark:border-slate-700/80 transition">
+        <td class="py-1.5 px-2.5 sticky left-0 z-10 ${sec.isEtf ? 'bg-emerald-50 dark:bg-slate-900' : 'bg-slate-100 dark:bg-slate-800'} font-extrabold text-slate-900 dark:text-white border-r border-slate-200 dark:border-slate-700">
+          <div class="flex items-center gap-1.5">
+            <span class="sector-drag-handle touch-none cursor-grab active:cursor-grabbing px-0.5 py-0.5 text-slate-400 hover:text-indigo-500 shrink-0" title="Drag to reorder sector"><i class="fa-solid fa-grip-vertical text-[10px]"></i></span>
+            <i class="fa-solid ${secIcon} text-[10px] shrink-0"></i>
+            <span>${sec.key}</span>
+            <span class="text-[9px] font-mono font-semibold px-1 py-0.2 rounded-full bg-white/80 dark:bg-slate-700 text-slate-500 dark:text-slate-300 border border-slate-200 dark:border-slate-600">${tickerRows.length}</span>
+          </div>
+        </td>${renderCellsHtml(sec, sec.key, true)}</tr>`;
+
+      tickerRows.forEach(tk => {
+        htmlStr += `<tr data-matrix-ticker-sector="${sec.key}" class="hover:bg-slate-50/70 dark:hover:bg-slate-800/35">
+          <td class="py-1.5 pl-7 pr-3 sticky left-0 z-10 bg-white dark:bg-dark-card font-semibold text-slate-800 dark:text-slate-200 border-r border-slate-100 dark:border-slate-800">${tk.key}</td>${renderCellsHtml(tk, tk.key, false)}</tr>`;
+      });
+    });
+  }
 
   // Footer period totals
   let grandBuy = 0, grandSell = 0;
@@ -5727,6 +5990,15 @@ function renderMonthlyTradeMatrix() {
   </td></tr></tfoot></table>`;
 
   box.innerHTML = htmlStr;
+
+  // Wire desktop & mobile touch drag-and-drop onto every sector row in the matrix
+  const matrixTbody = box.querySelector('#trade-matrix-tbody');
+  if (matrixTbody) {
+    matrixTbody.querySelectorAll('tr[data-matrix-sector]').forEach(rowEl => {
+      const secName = rowEl.getAttribute('data-matrix-sector');
+      attachSectorDragHandlers(rowEl, secName, matrixTbody, 'data-matrix-sector', () => visibleMatrixSectors);
+    });
+  }
 }
 window.renderMonthlyTradeMatrix = renderMonthlyTradeMatrix;
 window.renderTradeMatrix = renderMonthlyTradeMatrix;

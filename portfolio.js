@@ -90,6 +90,7 @@ var DEFAULT_QUANT_SETTINGS = {
   benchmarkUs: 'VOO',             // Primary US/Global benchmark ticker for 12M Alpha
   chartShowSma: true,             // Show SMA overlays on inline stock charts
   chartShowRegChannel: true,      // Show 12M linear regression channel on inline stock charts
+  sectorOrder: [],                // User-customized drag-and-drop sector display order
   githubRepoSlug: '',             // Optional GitHub 'owner/repo' for 1-click workflow dispatch
   githubPat: ''                   // Optional GitHub PAT stored strictly in browser localStorage
 };
