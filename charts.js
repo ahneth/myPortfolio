@@ -30,6 +30,11 @@ if (typeof Chart !== 'undefined' && !Chart.registry?.plugins?.get('hudCrosshair'
 // v3.6.1: Global state for Benchmark Comparison Overlay & 12M Projected Dividend Calendar
 var portfolioBenchmarkTicker = 'NONE';
 var projectedDivMode = 'stacked';
+var projectedDivTickerFilter = '';
+window.setProjectedDivTickerFilter = function(sym) {
+  projectedDivTickerFilter = String(sym || '').trim().toUpperCase();
+  if (typeof renderProjectedDividendCalendarChart === 'function') renderProjectedDividendCalendarChart();
+};
 window.setPortfolioBenchmarkTicker = function(sym) {
   portfolioBenchmarkTicker = sym || 'NONE';
   if (typeof renderMonthlyHistoryChart === 'function') renderMonthlyHistoryChart();
@@ -2339,38 +2344,73 @@ function renderTradesBalanceCashflowChart() {
 window.renderTradesBalanceCashflowChart = renderTradesBalanceCashflowChart;
 
 // =========================================================================
-// v3.6.0: 12-MONTH PROJECTED DIVIDEND CASHFLOW CALENDAR (DIVIDENDS TAB)
+// v3.12.0: 12M LOOKBACK (ACTUAL) & 12M PROJECTED DIVIDEND CASHFLOW (DIVIDENDS TAB)
 // =========================================================================
 function renderProjectedDividendCalendarChart() {
   const ctx = document.getElementById('chart-projected-div-calendar');
   const emptyDiv = document.getElementById('chart-proj-div-empty');
-  const annualBadge = document.getElementById('proj-div-annual-badge');
-  const avgBadge = document.getElementById('proj-div-avg-badge');
-  const peakBadge = document.getElementById('proj-div-peak-badge');
+  const filterSelect = document.getElementById('div-calendar-ticker-filter');
+  const actAnnualBadge = document.getElementById('actual-div-annual-badge');
+  const actAvgBadge = document.getElementById('actual-div-avg-badge');
+  const actPeakBadge = document.getElementById('actual-div-peak-badge');
+  const projAnnualBadge = document.getElementById('proj-div-annual-badge');
+  const projAvgBadge = document.getElementById('proj-div-avg-badge');
+  const projPeakBadge = document.getElementById('proj-div-peak-badge');
   if (!ctx) return;
 
   const baseCurr = portfolio?.baseCurrency || state?.settings?.currency || 'HKD';
   const hideMoney = Fin.isPrivacyMode();
-  const monthNames = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
   const active = (portfolio?.activeHoldings || []).filter(h => h.shares > 0.0001);
 
-  const tickerSeriesMap = {};
-  const monthlyTotals = new Array(12).fill(0);
+  // Build 24 consecutive calendar months:
+  //   0..11  = Past 12 completed months (Actual Lookback)
+  //   12..23 = Current month + next 11 months (Projected Forward 12M)
+  const now = new Date();
+  const ymList = [];
+  for (let offset = -12; offset < 12; offset++) {
+    const d = new Date(now.getFullYear(), now.getMonth() + offset, 1);
+    ymList.push(`${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`);
+  }
+  const ymIndexMap = {};
+  ymList.forEach((ym, i) => { ymIndexMap[ym] = i; });
+  const compactLabels = ymList.map(ym => ym.slice(2)); // e.g. '25-12' .. '27-11'
 
+  // 1. Aggregate ACTUAL logged dividend payouts for Past 12M (indices 0..11)
+  const allTickerSeries = {};
+  const ensureTickerArr = (sym) => {
+    if (!allTickerSeries[sym]) allTickerSeries[sym] = new Array(24).fill(0);
+    return allTickerSeries[sym];
+  };
+
+  (state?.dividends || []).forEach(div => {
+    const sym = MarketAPI.normalizeTicker(div.ticker);
+    if (!sym) return;
+    const rawDate = String(div.payDate || div.exDate || div.date || '');
+    const ym = rawDate.slice(0, 7);
+    const idx = ymIndexMap[ym];
+    if (idx === undefined || idx < 0 || idx >= 12) return;
+    const amtNative = Number(div.totalAmount ?? div.amount ?? 0);
+    if (!Number.isFinite(amtNative) || amtNative <= 0) return;
+    const curr = div.currency || state?.prices?.[sym]?.currency || state?.fundamentals?.[sym]?.currency || MarketAPI.getStaticProfile(sym).currency || baseCurr;
+    const amtBase = Fin.convertCurrency(amtNative, curr, baseCurr);
+    const arr = ensureTickerArr(sym);
+    arr[idx] = Fin.round(arr[idx] + amtBase, 2);
+  });
+
+  // 2. Aggregate PROJECTED dividend payouts for Next 12M (indices 12..23)
   active.forEach(h => {
     const hCurr = h.currency || 'HKD';
     const whtRate = Number(h.divInfo?.whtRate ?? 0);
     const schedObj = state?.dividendSchedules?.[h.ticker]
       || (typeof buildDividendScheduleForTicker === 'function' ? buildDividendScheduleForTicker(h.ticker, null, h.currentPrice || 0, hCurr) : null);
     const hist = Array.isArray(schedObj?.history) ? schedObj.history : [];
-    const cutoff = new Date();
-    cutoff.setMonth(cutoff.getMonth() - 12);
+    const cutoff = new Date(now.getFullYear(), now.getMonth() - 12, now.getDate());
     const recent12m = hist.filter(d => {
       const dt = new Date(d.exDate || d.date);
       return !isNaN(dt.getTime()) && dt >= cutoff && Number(d.amount || 0) > 0;
     });
 
-    const perMonth = new Array(12).fill(0);
+    const calMonthProj = new Array(12).fill(0); // keyed by calendar month 0..11 (Jan..Dec)
     if (recent12m.length > 0) {
       recent12m.forEach(d => {
         const dt = new Date(d.payDate || d.exDate || d.date);
@@ -2378,7 +2418,7 @@ function renderProjectedDividendCalendarChart() {
           const mIdx = dt.getMonth();
           const netAmtNative = Number(d.amount || 0) * h.shares * (1 - whtRate);
           const netAmtBase = Fin.convertCurrency(netAmtNative, hCurr, baseCurr);
-          perMonth[mIdx] += netAmtBase;
+          calMonthProj[mIdx] += netAmtBase;
         }
       });
     } else if (Number(h.annualForwardDivBase || 0) > 0) {
@@ -2387,36 +2427,86 @@ function renderProjectedDividendCalendarChart() {
       const startM = (nextDt && !isNaN(nextDt.getTime())) ? nextDt.getMonth() : 2;
       const cad = String(h.divInfo?.cadence || 'Quarterly').toLowerCase();
       if (cad.includes('month')) {
-        for (let i = 0; i < 12; i++) perMonth[i] += ann / 12;
+        for (let i = 0; i < 12; i++) calMonthProj[i] += ann / 12;
       } else if (cad.includes('semi')) {
-        perMonth[startM % 12] += ann / 2;
-        perMonth[(startM + 6) % 12] += ann / 2;
+        calMonthProj[startM % 12] += ann / 2;
+        calMonthProj[(startM + 6) % 12] += ann / 2;
       } else if (cad.includes('annual')) {
-        perMonth[startM % 12] += ann;
+        calMonthProj[startM % 12] += ann;
       } else {
-        for (let k = 0; k < 4; k++) perMonth[(startM + k * 3) % 12] += ann / 4;
+        for (let k = 0; k < 4; k++) calMonthProj[(startM + k * 3) % 12] += ann / 4;
       }
     }
 
-    const totalForTicker = perMonth.reduce((a, b) => a + b, 0);
-    if (totalForTicker > 0.01) {
-      tickerSeriesMap[h.ticker] = perMonth.map(v => Fin.round(v, 2));
-      for (let i = 0; i < 12; i++) monthlyTotals[i] = Fin.round(monthlyTotals[i] + perMonth[i], 2);
+    const totalProjForTicker = calMonthProj.reduce((a, b) => a + b, 0);
+    if (totalProjForTicker > 0.01) {
+      const arr = ensureTickerArr(h.ticker);
+      for (let i = 12; i < 24; i++) {
+        const calM = Number(ymList[i].slice(5, 7)) - 1;
+        arr[i] = Fin.round(arr[i] + calMonthProj[calM], 2);
+      }
     }
   });
 
-  const annualTotal = Fin.round(monthlyTotals.reduce((a, b) => a + b, 0), 2);
-  const monthlyAvg = Fin.round(annualTotal / 12, 2);
-  let peakIdx = 0;
-  for (let i = 1; i < 12; i++) {
-    if (monthlyTotals[i] > monthlyTotals[peakIdx]) peakIdx = i;
+  // Populate Ticker Filter Dropdown (preserving current selection)
+  const allAvailableTickers = Object.keys(allTickerSeries)
+    .filter(sym => allTickerSeries[sym].some(v => v > 0.01))
+    .sort((a, b) => a.localeCompare(b));
+
+  if (projectedDivTickerFilter && !allAvailableTickers.includes(projectedDivTickerFilter)) {
+    projectedDivTickerFilter = '';
   }
 
-  if (annualBadge) annualBadge.textContent = hideMoney ? '12M: ••••' : `12M: ${Fin.currency(annualTotal, false, baseCurr)}`;
-  if (avgBadge) avgBadge.textContent = hideMoney ? 'Avg/mo: ••••' : `Avg/mo: ${Fin.currency(monthlyAvg, false, baseCurr)}`;
-  if (peakBadge) peakBadge.textContent = annualTotal > 0 ? `Peak: ${monthNames[peakIdx]}${hideMoney ? '' : ' (' + Fin.currency(monthlyTotals[peakIdx], false, baseCurr) + ')'}` : 'Peak: —';
+  if (filterSelect) {
+    const prevVal = projectedDivTickerFilter;
+    filterSelect.innerHTML = `<option value="">All Tickers (${allAvailableTickers.length})</option>`
+      + allAvailableTickers.map(sym => `<option value="${sym}" ${sym === prevVal ? 'selected' : ''}>${sym}</option>`).join('');
+    filterSelect.value = prevVal;
+  }
 
-  if (annualTotal <= 0) {
+  // Apply Ticker Filter
+  const visibleTickers = (projectedDivTickerFilter ? [projectedDivTickerFilter] : allAvailableTickers).sort((a, b) => {
+    const sumA = (allTickerSeries[a] || []).reduce((x, y) => x + y, 0);
+    const sumB = (allTickerSeries[b] || []).reduce((x, y) => x + y, 0);
+    return sumB - sumA;
+  });
+
+  const monthlyTotals = new Array(24).fill(0);
+  visibleTickers.forEach(sym => {
+    const arr = allTickerSeries[sym] || [];
+    for (let i = 0; i < 24; i++) {
+      monthlyTotals[i] = Fin.round(monthlyTotals[i] + (arr[i] || 0), 2);
+    }
+  });
+
+  // Separate Aggregated Stats: Past 12M Actual (0..11) vs Next 12M Projected (12..23)
+  let actualTotal = 0, actualPeakIdx = 0;
+  for (let i = 0; i < 12; i++) {
+    actualTotal = Fin.round(actualTotal + monthlyTotals[i], 2);
+    if (monthlyTotals[i] > monthlyTotals[actualPeakIdx]) actualPeakIdx = i;
+  }
+  const actualAvg = Fin.round(actualTotal / 12, 2);
+
+  let projTotal = 0, projPeakIdx = 12;
+  for (let i = 12; i < 24; i++) {
+    projTotal = Fin.round(projTotal + monthlyTotals[i], 2);
+    if (monthlyTotals[i] > monthlyTotals[projPeakIdx]) projPeakIdx = i;
+  }
+  const projAvg = Fin.round(projTotal / 12, 2);
+
+  if (actAnnualBadge) actAnnualBadge.textContent = hideMoney ? 'Total: ••••' : `Total: ${Fin.currency(actualTotal, false, baseCurr)}`;
+  if (actAvgBadge) actAvgBadge.textContent = hideMoney ? 'Avg/mo: ••••' : `Avg/mo: ${Fin.currency(actualAvg, false, baseCurr)}`;
+  if (actPeakBadge) actPeakBadge.textContent = actualTotal > 0
+    ? `Peak: ${compactLabels[actualPeakIdx]}${hideMoney ? '' : ' (' + Fin.currency(monthlyTotals[actualPeakIdx], false, baseCurr) + ')'}`
+    : 'Peak: —';
+
+  if (projAnnualBadge) projAnnualBadge.textContent = hideMoney ? 'Total: ••••' : `Total: ${Fin.currency(projTotal, false, baseCurr)}`;
+  if (projAvgBadge) projAvgBadge.textContent = hideMoney ? 'Avg/mo: ••••' : `Avg/mo: ${Fin.currency(projAvg, false, baseCurr)}`;
+  if (projPeakBadge) projPeakBadge.textContent = projTotal > 0
+    ? `Peak: ${compactLabels[projPeakIdx]}${hideMoney ? '' : ' (' + Fin.currency(monthlyTotals[projPeakIdx], false, baseCurr) + ')'}`
+    : 'Peak: —';
+
+  if (actualTotal <= 0 && projTotal <= 0) {
     if (charts.projectedDivCalendar) {
       charts.projectedDivCalendar.destroy();
       charts.projectedDivCalendar = null;
@@ -2427,42 +2517,93 @@ function renderProjectedDividendCalendarChart() {
   if (emptyDiv) emptyDiv.classList.add('hidden');
 
   const isDark = document.documentElement.classList.contains('dark');
+  const hexToRgba = (hex, alpha) => {
+    const h = hex.replace('#', '');
+    const r = parseInt(h.slice(0, 2), 16);
+    const g = parseInt(h.slice(2, 4), 16);
+    const b = parseInt(h.slice(4, 6), 16);
+    return `rgba(${r}, ${g}, ${b}, ${alpha})`;
+  };
   const palette = ['#10b981', '#06b6d4', '#6366f1', '#f59e0b', '#ec4899', '#8b5cf6', '#3b82f6', '#14b8a6', '#f97316', '#84cc16', '#ef4444', '#a855f7'];
-  const tickers = Object.keys(tickerSeriesMap).sort((a, b) => {
-    const sumA = tickerSeriesMap[a].reduce((x, y) => x + y, 0);
-    const sumB = tickerSeriesMap[b].reduce((x, y) => x + y, 0);
-    return sumB - sumA;
-  });
 
   const datasets = (projectedDivMode === 'total')
-    ? [{
-        label: hideMoney ? 'Projected Monthly Cash' : `Projected Monthly Cash (${baseCurr})`,
-        data: monthlyTotals,
-        backgroundColor: '#06b6d4',
-        borderRadius: 6
-      }]
-    : tickers.map((sym, idx) => ({
-        label: sym,
-        data: tickerSeriesMap[sym],
-        backgroundColor: palette[idx % palette.length],
-        borderRadius: 3
-      }));
+    ? [
+        {
+          label: hideMoney ? 'Actual (Past 12M)' : `Actual Past 12M (${baseCurr})`,
+          data: monthlyTotals.map((v, i) => (i < 12 ? v : null)),
+          backgroundColor: '#10b981',
+          borderRadius: 5
+        },
+        {
+          label: hideMoney ? 'Projected (Next 12M)' : `Projected Next 12M (${baseCurr})`,
+          data: monthlyTotals.map((v, i) => (i >= 12 ? v : null)),
+          backgroundColor: 'rgba(6, 182, 212, 0.48)',
+          borderColor: '#06b6d4',
+          borderWidth: 1.5,
+          borderRadius: 5
+        }
+      ]
+    : visibleTickers.map((sym, idx) => {
+        const baseHex = palette[idx % palette.length];
+        const arr = allTickerSeries[sym];
+        return {
+          label: sym,
+          data: arr,
+          backgroundColor: arr.map((_, i) => (i < 12 ? hexToRgba(baseHex, 0.90) : hexToRgba(baseHex, 0.42))),
+          borderColor: arr.map((_, i) => (i < 12 ? baseHex : hexToRgba(baseHex, 0.85))),
+          borderWidth: arr.map((_, i) => (i < 12 ? 0 : 1.2)),
+          borderRadius: 3
+        };
+      });
+
+  // Inline vertical divider plugin separating Past 12M Actual (0..11) from Next 12M Projected (12..23)
+  const divSplitPlugin = {
+    id: 'divActualProjectedDivider',
+    afterDatasetsDraw(chart) {
+      const xScale = chart.scales?.x;
+      const yScale = chart.scales?.y;
+      if (!xScale || !yScale) return;
+      const x11 = xScale.getPixelForValue(11);
+      const x12 = xScale.getPixelForValue(12);
+      if (!Number.isFinite(x11) || !Number.isFinite(x12)) return;
+      const midX = (x11 + x12) / 2;
+      const c = chart.ctx;
+      c.save();
+      c.beginPath();
+      c.setLineDash([4, 4]);
+      c.strokeStyle = isDark ? 'rgba(148, 163, 184, 0.45)' : 'rgba(100, 116, 139, 0.45)';
+      c.lineWidth = 1.2;
+      c.moveTo(midX, yScale.top);
+      c.lineTo(midX, yScale.bottom);
+      c.stroke();
+      c.setLineDash([]);
+      c.font = 'bold 9.5px ui-monospace, SFMono-Regular, monospace';
+      c.fillStyle = isDark ? '#34d399' : '#059669';
+      c.textAlign = 'right';
+      c.fillText('ACTUAL 12M', midX - 6, yScale.top + 11);
+      c.fillStyle = isDark ? '#22d3ee' : '#0891b2';
+      c.textAlign = 'left';
+      c.fillText('PROJECTED 12M', midX + 6, yScale.top + 11);
+      c.restore();
+    }
+  };
 
   if (charts.projectedDivCalendar) charts.projectedDivCalendar.destroy();
   charts.projectedDivCalendar = new Chart(ctx, {
     type: 'bar',
-    data: { labels: monthNames, datasets },
+    data: { labels: compactLabels, datasets },
+    plugins: [divSplitPlugin],
     options: {
       responsive: true,
       maintainAspectRatio: false,
       scales: {
         x: {
-          stacked: projectedDivMode === 'stacked',
+          stacked: true,
           grid: { display: false },
-          ticks: { color: isDark ? '#94a3b8' : '#64748b', font: { size: 11 } }
+          ticks: { color: isDark ? '#94a3b8' : '#64748b', font: { size: 9.5 }, maxRotation: 45, autoSkip: false }
         },
         y: {
-          stacked: projectedDivMode === 'stacked',
+          stacked: true,
           grid: { color: isDark ? 'rgba(255,255,255,0.05)' : 'rgba(0,0,0,0.05)' },
           ticks: {
             color: isDark ? '#94a3b8' : '#64748b',
@@ -2473,12 +2614,17 @@ function renderProjectedDividendCalendarChart() {
       },
       plugins: {
         legend: {
-          display: projectedDivMode === 'stacked' && tickers.length <= 12,
+          display: (projectedDivMode === 'total') || (visibleTickers.length <= 12),
           position: 'bottom',
           labels: { boxWidth: 10, color: isDark ? '#94a3b8' : '#475569', font: { size: 10 } }
         },
         tooltip: {
           callbacks: {
+            title: (items) => {
+              if (!items || !items.length) return '';
+              const idx = items[0].dataIndex;
+              return `${ymList[idx]} (${idx < 12 ? 'Actual' : 'Projected'})`;
+            },
             label: (c) => {
               if (!c.raw) return null;
               return hideMoney ? ` ${c.dataset.label}: ••••` : ` ${c.dataset.label}: ${Fin.currency(c.raw, false, baseCurr)}`;
