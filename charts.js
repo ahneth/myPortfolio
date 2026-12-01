@@ -1799,102 +1799,239 @@ function renderInlineStockChart(tabType) {
   }
 }
 
+function computeSquarifiedTreemap(items, x, y, w, h) {
+  const positive = items.filter(it => it.value > 0);
+  if (positive.length === 0 || w <= 0 || h <= 0) return [];
+  const totalVal = positive.reduce((s, it) => s + it.value, 0);
+  if (totalVal <= 0) return [];
+
+  const totalArea = w * h;
+  const scaled = positive.map(it => ({ ...it, _area: (it.value / totalVal) * totalArea }));
+  const result = [];
+
+  const worstRatio = (row, sideLen) => {
+    if (!row.length || sideLen <= 0) return Infinity;
+    const sum = row.reduce((s, r) => s + r._area, 0);
+    const maxA = Math.max(...row.map(r => r._area));
+    const minA = Math.min(...row.map(r => r._area));
+    const s2 = sideLen * sideLen;
+    return Math.max((s2 * maxA) / (sum * sum), (sum * sum) / (s2 * minA));
+  };
+
+  let curX = x, curY = y, curW = w, curH = h;
+  let remaining = scaled.slice();
+
+  while (remaining.length > 0) {
+    const shortSide = Math.min(curW, curH);
+    const row = [remaining.shift()];
+    while (remaining.length > 0) {
+      const next = remaining[0];
+      if (worstRatio(row.concat([next]), shortSide) <= worstRatio(row, shortSide)) {
+        row.push(remaining.shift());
+      } else {
+        break;
+      }
+    }
+
+    const rowArea = row.reduce((s, r) => s + r._area, 0);
+    if (curW >= curH) {
+      // Lay out a vertical column on the left
+      const colW = curH > 0 ? rowArea / curH : 0;
+      let yCursor = curY;
+      row.forEach(item => {
+        const tileH = colW > 0 ? item._area / colW : 0;
+        result.push({ ...item, x: curX, y: yCursor, w: colW, h: tileH });
+        yCursor += tileH;
+      });
+      curX += colW;
+      curW = Math.max(0, curW - colW);
+    } else {
+      // Lay out a horizontal row on the top
+      const rowH = curW > 0 ? rowArea / curW : 0;
+      let xCursor = curX;
+      row.forEach(item => {
+        const tileW = rowH > 0 ? item._area / rowH : 0;
+        result.push({ ...item, x: xCursor, y: curY, w: tileW, h: rowH });
+        xCursor += tileW;
+      });
+      curY += rowH;
+      curH = Math.max(0, curH - rowH);
+    }
+  }
+  return result;
+}
+
 function renderAllocationChart() {
-  const ctx = document.getElementById('chart-allocation');
+  const box = document.getElementById('alloc-treemap-box');
+  const detailEl = document.getElementById('alloc-treemap-detail');
   const emptyDiv = document.getElementById('chart-alloc-empty');
   const baseCurr = portfolio?.baseCurrency || state?.settings?.currency || 'HKD';
-  if (!ctx) return;
+  const hideMoney = Fin.isPrivacyMode();
+  if (!box) return;
 
-  if (!portfolio.activeHoldings || portfolio.activeHoldings.length === 0) {
-    if (charts.allocation) {
-      charts.allocation.destroy();
-      charts.allocation = null;
-    }
+  if (charts.allocation) {
+    try { charts.allocation.destroy(); } catch (_) {}
+    charts.allocation = null;
+  }
+
+  const active = (portfolio?.activeHoldings || []).filter(h => (h.marketValueBase || h.marketValue || 0) > 0);
+  if (active.length === 0) {
+    box.innerHTML = '';
     if (emptyDiv) emptyDiv.classList.remove('hidden');
+    if (detailEl) detailEl.innerHTML = '<span class="text-slate-400">No active positions to display</span>';
     return;
   }
   if (emptyDiv) emptyDiv.classList.add('hidden');
 
-  const labels = [];
-  const data = [];
-  const palette = ['#10b981', '#6366f1', '#06b6d4', '#f59e0b', '#ec4899', '#8b5cf6', '#3b82f6', '#14b8a6', '#f97316', '#84cc16', '#ef4444', '#a855f7'];
+  const palette = [
+    '#10b981', '#6366f1', '#06b6d4', '#f59e0b', '#ec4899', '#8b5cf6',
+    '#3b82f6', '#14b8a6', '#f97316', '#84cc16', '#ef4444', '#a855f7',
+    '#0ea5e9', '#22c55e', '#eab308', '#d946ef'
+  ];
 
+  let items = [];
   if (allocationViewMode === 'ticker') {
-    portfolio.activeHoldings.forEach(h => {
-      labels.push(h.ticker);
-      data.push(Fin.round(h.marketValueBase || h.marketValue || 0, 2));
+    items = active.map(h => {
+      const mv = Fin.round(h.marketValueBase || h.marketValue || 0, 2);
+      const cost = Fin.round(h.costBasisBase || Fin.convertCurrency(h.totalCostBasis || 0, h.currency || baseCurr, baseCurr), 2);
+      const pnlPct = cost > 0 ? Fin.round(((mv - cost) / cost) * 100, 1) : null;
+      return {
+        label: h.ticker,
+        subLabel: h.companyName || h.sector || '',
+        value: mv,
+        pnlPct,
+        count: 1,
+        isTicker: true
+      };
     });
   } else if (allocationViewMode === 'currency') {
     const currMap = {};
-    portfolio.activeHoldings.forEach(h => {
+    active.forEach(h => {
       let c = String(h.currency || 'HKD').trim();
       if (c === 'GBp' || c === 'GBX') c = 'GBP';
-      currMap[c] = (currMap[c] || 0) + (h.marketValueBase || h.marketValue || 0);
+      const mv = h.marketValueBase || h.marketValue || 0;
+      const cost = h.costBasisBase || Fin.convertCurrency(h.totalCostBasis || 0, h.currency || baseCurr, baseCurr);
+      if (!currMap[c]) currMap[c] = { value: 0, cost: 0, count: 0 };
+      currMap[c].value += mv;
+      currMap[c].cost += cost;
+      currMap[c].count += 1;
     });
-    Object.keys(currMap).sort((a, b) => currMap[b] - currMap[a]).forEach(c => {
-      labels.push(c);
-      data.push(Fin.round(currMap[c], 2));
-    });
+    items = Object.keys(currMap).map(c => ({
+      label: c,
+      subLabel: `${currMap[c].count} ${currMap[c].count === 1 ? 'position' : 'positions'}`,
+      value: Fin.round(currMap[c].value, 2),
+      pnlPct: currMap[c].cost > 0 ? Fin.round(((currMap[c].value - currMap[c].cost) / currMap[c].cost) * 100, 1) : null,
+      count: currMap[c].count,
+      isTicker: false
+    }));
   } else {
     const sectorMap = {};
-    portfolio.activeHoldings.forEach(h => {
-      const s = h.sector || 'Equities';
-      sectorMap[s] = (sectorMap[s] || 0) + (h.marketValueBase || h.marketValue || 0);
+    active.forEach(h => {
+      const s = (typeof getCanonicalHoldingsSector === 'function' ? getCanonicalHoldingsSector(h) : null) || h.sector || 'Equities';
+      const mv = h.marketValueBase || h.marketValue || 0;
+      const cost = h.costBasisBase || Fin.convertCurrency(h.totalCostBasis || 0, h.currency || baseCurr, baseCurr);
+      if (!sectorMap[s]) sectorMap[s] = { value: 0, cost: 0, count: 0 };
+      sectorMap[s].value += mv;
+      sectorMap[s].cost += cost;
+      sectorMap[s].count += 1;
     });
-    Object.keys(sectorMap).forEach(s => {
-      labels.push(s);
-      data.push(Fin.round(sectorMap[s], 2));
-    });
+    items = Object.keys(sectorMap).map(s => ({
+      label: s,
+      subLabel: `${sectorMap[s].count} ${sectorMap[s].count === 1 ? 'position' : 'positions'}`,
+      value: Fin.round(sectorMap[s].value, 2),
+      pnlPct: sectorMap[s].cost > 0 ? Fin.round(((sectorMap[s].value - sectorMap[s].cost) / sectorMap[s].cost) * 100, 1) : null,
+      count: sectorMap[s].count,
+      isTicker: false
+    }));
   }
 
-  const isDark = document.documentElement.classList.contains('dark');
-  const sig = JSON.stringify({ mode: allocationViewMode, isDark, baseCurr, labels });
-  if (charts.allocation && charts.allocation._renderSig === sig) {
-    charts.allocation.data.datasets[0].data = data;
-    charts.allocation.update('none');
+  // Strictly sort by Market Value descending
+  items.sort((a, b) => b.value - a.value);
+  const totalValue = items.reduce((s, it) => s + it.value, 0);
+  if (totalValue <= 0) {
+    box.innerHTML = '';
+    if (emptyDiv) emptyDiv.classList.remove('hidden');
     return;
   }
-  if (charts.allocation) charts.allocation.destroy();
 
-  charts.allocation = new Chart(ctx, {
-    type: 'doughnut',
-    data: {
-      labels,
-      datasets: [{
-        data,
-        backgroundColor: labels.map((_, idx) => palette[idx % palette.length]),
-        borderWidth: 2,
-        borderColor: isDark ? '#111827' : '#ffffff',
-        hoverOffset: 6
-      }]
-    },
-    options: {
-      responsive: true,
-      maintainAspectRatio: false,
-      cutout: '66%',
-      plugins: {
-        legend: {
-          position: 'bottom',
-          labels: { boxWidth: 11, color: isDark ? '#94a3b8' : '#475569', font: { size: 11 } }
-        },
-        tooltip: {
-          callbacks: {
-            label: (c) => {
-              const val = c.raw || 0;
-              const dsArr = c.dataset.data || [];
-              const total = dsArr.reduce((a, b) => a + b, 0);
-              const pct = total > 0 ? ((val / total) * 100).toFixed(1) : 0;
-              if (Fin.isPrivacyMode()) {
-                return ` ${c.label}: ${pct}%`;
-              }
-              return ` ${c.label}: ${Fin.currency(val, false, baseCurr)} (${pct}%)`;
-            }
-          }
-        }
-      }
+  const fmtCompactVal = (v) => {
+    const abs = Math.abs(v);
+    if (abs >= 1e6) return `${(v / 1e6).toFixed(2)}M`;
+    if (abs >= 1e3) return `${(v / 1e3).toFixed(1)}k`;
+    return v.toFixed(0);
+  };
+
+  // Compute normalized 100x100 squarified treemap layout
+  const tiles = computeSquarifiedTreemap(items, 0, 0, 100, 100);
+  const isDark = document.documentElement.classList.contains('dark');
+  const borderCol = isDark ? '#0f172a' : '#ffffff';
+
+  const updateDetailBar = (tile) => {
+    if (!detailEl || !tile) return;
+    const pct = ((tile.value / totalValue) * 100).toFixed(1);
+    const valStr = hideMoney ? '••••••' : Fin.currency(tile.value, false, baseCurr);
+    const pnlHtml = (tile.pnlPct !== null && tile.pnlPct !== undefined)
+      ? `<span class="${tile.pnlPct >= 0 ? 'text-emerald-500' : 'text-rose-500'} font-bold">${Fin.percent(tile.pnlPct, true)}</span>`
+      : '';
+    detailEl.innerHTML = `
+      <div class="flex items-center gap-2 min-w-0">
+        <span class="w-2.5 h-2.5 rounded-sm shrink-0" style="background:${tile._color};"></span>
+        <strong class="text-slate-900 dark:text-white truncate">${tile.label}</strong>
+        ${tile.subLabel ? `<span class="text-slate-400 text-[10px] truncate hidden sm:inline">(${tile.subLabel})</span>` : ''}
+      </div>
+      <div class="flex items-center gap-2.5 shrink-0">
+        <span class="font-bold text-slate-800 dark:text-slate-100">${valStr}</span>
+        <span class="px-1.5 py-0.5 rounded bg-brand-500/15 text-brand-600 dark:text-brand-400 font-bold">${pct}%</span>
+        ${pnlHtml}
+      </div>
+    `;
+  };
+
+  box.innerHTML = '';
+  tiles.forEach((tile, idx) => {
+    const color = palette[idx % palette.length];
+    tile._color = color;
+    const pct = (tile.value / totalValue) * 100;
+    const pctStr = pct.toFixed(1) + '%';
+    const areaPct = tile.w * tile.h; // out of 10000
+    const showVal = !hideMoney && tile.w >= 16 && tile.h >= 18;
+    const showLabel = tile.w >= 10 && tile.h >= 11;
+    const showPct = tile.w >= 11 && tile.h >= 14;
+    const titleSize = areaPct >= 1400 ? 'text-xs sm:text-sm' : (areaPct >= 500 ? 'text-[11px] sm:text-xs' : 'text-[9.5px]');
+
+    const el = document.createElement('div');
+    el.className = 'absolute flex flex-col items-center justify-center text-center overflow-hidden select-none cursor-pointer transition-all duration-150 hover:brightness-110 active:brightness-125 px-1';
+    el.style.left = `${tile.x.toFixed(3)}%`;
+    el.style.top = `${tile.y.toFixed(3)}%`;
+    el.style.width = `${tile.w.toFixed(3)}%`;
+    el.style.height = `${tile.h.toFixed(3)}%`;
+    el.style.background = `linear-gradient(145deg, ${color}ee, ${color}bb)`;
+    el.style.border = `1.5px solid ${borderCol}`;
+    el.style.boxSizing = 'border-box';
+    el.setAttribute('data-treemap-label', tile.label);
+    el.title = hideMoney
+      ? `${tile.label}: ${pctStr}`
+      : `${tile.label}: ${Fin.currency(tile.value, false, baseCurr)} (${pctStr})`;
+
+    let inner = '';
+    if (showLabel) {
+      inner += `<div class="font-extrabold text-white leading-tight truncate max-w-full drop-shadow-sm ${titleSize}">${tile.label}</div>`;
     }
+    if (showPct) {
+      inner += `<div class="font-mono font-bold text-white/95 text-[9.5px] sm:text-[10.5px] leading-tight drop-shadow-sm">${pctStr}</div>`;
+    }
+    if (showVal) {
+      inner += `<div class="font-mono text-white/85 text-[9px] leading-tight truncate max-w-full drop-shadow-sm">${fmtCompactVal(tile.value)}</div>`;
+    }
+    el.innerHTML = inner;
+
+    el.addEventListener('mouseenter', () => updateDetailBar(tile));
+    el.addEventListener('click', () => updateDetailBar(tile));
+    box.appendChild(el);
   });
-  charts.allocation._renderSig = sig;
+
+  // Initialize detail bar with the largest holding/sector/currency tile
+  if (tiles.length > 0) updateDetailBar(tiles[0]);
 }
 
 function renderDividendsChart() {
