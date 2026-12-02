@@ -2549,14 +2549,26 @@ function renderProjectedDividendCalendarChart() {
 
     const calMonthProj = new Array(12).fill(0); // keyed by calendar month 0..11 (Jan..Dec)
     if (recent12m.length > 0) {
+      // Deduplicate by calendar month across years: if a 12M window catches both YYYY-1 and YYYY
+      // for the same calendar month (e.g. 2025-12-02 and 2026-12-02), keep only the latest year's
+      // payout(s) for that calendar month so it is never double-counted.
+      const byCalMonth = {}; // mIdx -> { latestYear, totalBase }
       recent12m.forEach(d => {
         const dt = new Date(d.payDate || d.exDate || d.date);
         if (!isNaN(dt.getTime())) {
           const mIdx = dt.getMonth();
+          const yr = dt.getFullYear();
           const netAmtNative = Number(d.amount || 0) * h.shares * (1 - whtRate);
           const netAmtBase = Fin.convertCurrency(netAmtNative, hCurr, baseCurr);
-          calMonthProj[mIdx] += netAmtBase;
+          if (!byCalMonth[mIdx] || yr > byCalMonth[mIdx].latestYear) {
+            byCalMonth[mIdx] = { latestYear: yr, totalBase: netAmtBase };
+          } else if (yr === byCalMonth[mIdx].latestYear) {
+            byCalMonth[mIdx].totalBase += netAmtBase;
+          }
         }
+      });
+      Object.keys(byCalMonth).forEach(mIdx => {
+        calMonthProj[Number(mIdx)] = byCalMonth[mIdx].totalBase;
       });
     } else if (Number(h.annualForwardDivBase || 0) > 0) {
       const ann = Number(h.annualForwardDivBase);
