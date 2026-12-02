@@ -2814,10 +2814,11 @@ function renderScorecardStackedChart(scorecardData) {
   const hideMoney = Fin.isPrivacyMode();
   const isDark = document.documentElement.classList.contains('dark');
 
-  // Chronological order (oldest -> newest left to right); cap Monthly view to latest 36 months for readability
+  // Chronological order (oldest -> newest left to right), respecting active 1-Y / 2-Y / 3-Y / ALL range
   let chronoRows = dataObj.rows.slice().reverse();
-  if (dataObj.mode === 'monthly' && chronoRows.length > 36) {
-    chronoRows = chronoRows.slice(-36);
+  if (!scorecardData && typeof scorecardRangeYears !== 'undefined' && scorecardRangeYears > 0) {
+    const maxP = dataObj.mode === 'monthly' ? scorecardRangeYears * 12 : (dataObj.mode === 'quarterly' ? scorecardRangeYears * 4 : scorecardRangeYears);
+    chronoRows = chronoRows.slice(-maxP);
   }
 
   const labels = chronoRows.map(r => (dataObj.mode === 'monthly' ? r.period.slice(2) : r.period));
@@ -2882,10 +2883,10 @@ function renderScorecardStackedChart(scorecardData) {
           data: netTotalData,
           borderColor: '#f59e0b',
           backgroundColor: '#f59e0b',
-          borderWidth: 1.8,
+          borderWidth: 1.4,
           borderDash: [4, 3],
-          pointRadius: chronoRows.length > 20 ? 2 : 3.5,
-          pointHoverRadius: 5,
+          pointRadius: 1.5,
+          pointHoverRadius: 3.5,
           tension: 0.25,
           fill: false,
           order: 1

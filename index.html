@@ -1239,10 +1239,18 @@ table.preset-targets-active td:not(.sticky-col-mobile):not(.col-always):not(.col
             </div>
             <p class="text-xs text-slate-500 dark:text-slate-400 mt-0.5">Stacked Unrealized P&amp;L, Realized P&amp;L &amp; Dividends chart with period Buy/Sell, Fees &amp; Win Rate</p>
           </div>
-          <div class="flex items-center bg-slate-100 dark:bg-slate-800 p-0.5 rounded-lg text-xs self-start sm:self-auto">
-            <button type="button" data-scorecard-mode="monthly" onclick="setScorecardGranularity('monthly')" class="scorecard-mode-btn px-2.5 py-1 rounded-md font-semibold text-slate-500 dark:text-slate-400 transition">Monthly</button>
-            <button type="button" data-scorecard-mode="quarterly" onclick="setScorecardGranularity('quarterly')" class="scorecard-mode-btn px-2.5 py-1 rounded-md font-semibold text-slate-500 dark:text-slate-400 transition">Quarterly</button>
-            <button type="button" data-scorecard-mode="yearly" onclick="setScorecardGranularity('yearly')" class="scorecard-mode-btn px-2.5 py-1 rounded-md font-semibold bg-white dark:bg-dark-card shadow text-slate-900 dark:text-white transition">Yearly</button>
+          <div class="flex flex-wrap items-center gap-2 self-start sm:self-auto">
+            <div class="flex items-center bg-slate-100 dark:bg-slate-800 p-0.5 rounded-lg text-xs">
+              <button type="button" data-scorecard-mode="monthly" onclick="setScorecardGranularity('monthly')" class="scorecard-mode-btn px-2.5 py-1 rounded-md font-semibold text-slate-500 dark:text-slate-400 transition">Monthly</button>
+              <button type="button" data-scorecard-mode="quarterly" onclick="setScorecardGranularity('quarterly')" class="scorecard-mode-btn px-2.5 py-1 rounded-md font-semibold text-slate-500 dark:text-slate-400 transition">Quarterly</button>
+              <button type="button" data-scorecard-mode="yearly" onclick="setScorecardGranularity('yearly')" class="scorecard-mode-btn px-2.5 py-1 rounded-md font-semibold bg-white dark:bg-dark-card shadow text-slate-900 dark:text-white transition">Yearly</button>
+            </div>
+            <div class="flex items-center bg-slate-100 dark:bg-slate-800 p-0.5 rounded-lg text-xs">
+              <button type="button" data-scorecard-range="1" onclick="setScorecardRange(1)" class="scorecard-range-btn px-2 py-1 rounded-md font-semibold text-slate-500 dark:text-slate-400 transition">1-Y</button>
+              <button type="button" data-scorecard-range="2" onclick="setScorecardRange(2)" class="scorecard-range-btn px-2 py-1 rounded-md font-semibold text-slate-500 dark:text-slate-400 transition">2-Y</button>
+              <button type="button" data-scorecard-range="3" onclick="setScorecardRange(3)" class="scorecard-range-btn px-2 py-1 rounded-md font-semibold text-slate-500 dark:text-slate-400 transition">3-Y</button>
+              <button type="button" data-scorecard-range="0" onclick="setScorecardRange(0)" class="scorecard-range-btn px-2 py-1 rounded-md font-semibold bg-white dark:bg-dark-card shadow text-slate-900 dark:text-white transition">ALL</button>
+            </div>
           </div>
         </div>
         <!-- Stacked Unrealized P&L + Realized P&L + Dividends Chart -->
@@ -3527,25 +3535,25 @@ table.preset-targets-active td:not(.sticky-col-mobile):not(.col-always):not(.col
  */
 
 var APP_VERSION_MANIFEST = {
-  appVersion: '3.14.0',
-  buildId: '20261202_2155',
-  releaseDate: '2026-12-02 21:55 HKT',
-  driveFolder: '/myPortfolio/20261202_2155/',
+  appVersion: '3.14.1',
+  buildId: '20261202_2210',
+  releaseDate: '2026-12-02 22:10 HKT',
+  driveFolder: '/myPortfolio/20261202_2210/',
   modules: {
-    'version.js':   { version: '3.14.0', updated: '20261202_2155', role: 'Version manifest, module registry & v3.14.0 changelog history' },
+    'version.js':   { version: '3.14.1', updated: '20261202_2210', role: 'Version manifest, module registry & v3.14.1 changelog history' },
     'logger.js':    { version: '2.4.0', updated: '20261018_2345', role: 'Centralized telemetry, health checks & diagnostic log store' },
     'utils.js':     { version: '3.1.0', updated: '20261031_1650', role: 'Nominal & Real (Inflation-Adjusted) XIRR solver, Multi-Currency FX & GBp scaling, formatters' },
     'api.js':       { version: '3.7.4', updated: '20261128_1250', role: '1D Intraday Chart Quote Engine (meta.chartPreviousClose) + Unified Cloudflare Worker (quotes, 15Y history, dividends & news)' },
     'portfolio.js': { version: '3.14.0', updated: '20261202_2155', role: 'Cumulative Buy Cost Basis for Total Return %, Volatility-Adaptive Sell Target & Live Dividend Persistence' },
-    'charts.js':    { version: '3.14.0', updated: '20261202_2155', role: 'Zero-Bounce In-Place chart.update("none") Engine, Dual-Axis Trades Cashflow Chart, SMA & 12M Reg Channel Overlays' },
-    'app.js':       { version: '3.14.0', updated: '20261202_2155', role: 'Cumulative Buy Cost Basis Total Return % across Holdings, Sector Subtotals, Portfolio Total & Dashboard KPI' },
+    'charts.js':    { version: '3.14.1', updated: '20261202_2210', role: 'Zero-Bounce In-Place chart.update("none") Engine, Dual-Axis Trades Cashflow Chart, SMA & 12M Reg Channel Overlays' },
+    'app.js':       { version: '3.14.1', updated: '20261202_2210', role: 'Cumulative Buy Cost Basis Total Return % across Holdings, Sector Subtotals, Portfolio Total & Dashboard KPI' },
     'styles.css':   { version: '3.6.0', updated: '20261125_1720', role: 'Responsive dark/light glassmorphic styles, signal pills & trend channel badges' },
-    'index.html':   { version: '3.14.0', updated: '20261202_2155', role: 'Self-contained single-file production bundle powered 100% by Cloudflare Worker (zero GitHub JSON files)' }
+    'index.html':   { version: '3.14.1', updated: '20261202_2210', role: 'Self-contained single-file production bundle powered 100% by Cloudflare Worker (zero GitHub JSON files)' }
   },
   changelog: [
     {
       version: '3.6.0',
-      buildId: '20261202_2155',
+      buildId: '20261202_2210',
       date: '2026-11-25',
       title: 'Quant Risk Analytics, Action Radar, Benchmark Overlay, 12M Dividend Calendar & Holdings Presets',
       highlights: [
@@ -3559,7 +3567,7 @@ var APP_VERSION_MANIFEST = {
 
     {
       version: '3.6.0',
-      buildId: '20261202_2155',
+      buildId: '20261202_2210',
       date: '2026-11-24 12:20 HKT',
       summary: 'Fixed Total Return % (and Privacy Mode Realized P&L %) denominator across individual holdings, sector subtotals, Portfolio Total row, and Dashboard KPI to use Cumulative Buy Cost Basis (Active Cost + Sold Cost) instead of remaining active cost alone.',
       changes: [
@@ -12942,10 +12950,11 @@ function renderScorecardStackedChart(scorecardData) {
   const hideMoney = Fin.isPrivacyMode();
   const isDark = document.documentElement.classList.contains('dark');
 
-  // Chronological order (oldest -> newest left to right); cap Monthly view to latest 36 months for readability
+  // Chronological order (oldest -> newest left to right), respecting active 1-Y / 2-Y / 3-Y / ALL range
   let chronoRows = dataObj.rows.slice().reverse();
-  if (dataObj.mode === 'monthly' && chronoRows.length > 36) {
-    chronoRows = chronoRows.slice(-36);
+  if (!scorecardData && typeof scorecardRangeYears !== 'undefined' && scorecardRangeYears > 0) {
+    const maxP = dataObj.mode === 'monthly' ? scorecardRangeYears * 12 : (dataObj.mode === 'quarterly' ? scorecardRangeYears * 4 : scorecardRangeYears);
+    chronoRows = chronoRows.slice(-maxP);
   }
 
   const labels = chronoRows.map(r => (dataObj.mode === 'monthly' ? r.period.slice(2) : r.period));
@@ -13010,10 +13019,10 @@ function renderScorecardStackedChart(scorecardData) {
           data: netTotalData,
           borderColor: '#f59e0b',
           backgroundColor: '#f59e0b',
-          borderWidth: 1.8,
+          borderWidth: 1.4,
           borderDash: [4, 3],
-          pointRadius: chronoRows.length > 20 ? 2 : 3.5,
-          pointHoverRadius: 5,
+          pointRadius: 1.5,
+          pointHoverRadius: 3.5,
           tension: 0.25,
           fill: false,
           order: 1
@@ -18784,6 +18793,8 @@ window.clearInlineQuickPins = function(tabType) {
 };
 
 var scorecardGranularity = 'yearly';
+var scorecardRangeYears = 0; // 0 = ALL, 1 = 1-Y, 2 = 2-Y, 3 = 3-Y
+
 window.setScorecardGranularity = function(mode) {
   scorecardGranularity = ['monthly', 'quarterly', 'yearly'].includes(mode) ? mode : 'yearly';
   document.querySelectorAll('.scorecard-mode-btn').forEach(b => {
@@ -18795,6 +18806,47 @@ window.setScorecardGranularity = function(mode) {
   renderAnnualTradeScorecard();
 };
 
+window.setScorecardRange = function(yrs) {
+  const n = Number(yrs);
+  scorecardRangeYears = [0, 1, 2, 3].includes(n) ? n : 0;
+  document.querySelectorAll('.scorecard-range-btn').forEach(b => {
+    const act = Number(b.getAttribute('data-scorecard-range')) === scorecardRangeYears;
+    b.className = act
+      ? 'scorecard-range-btn px-2 py-1 rounded-md font-semibold bg-white dark:bg-dark-card shadow text-slate-900 dark:text-white transition'
+      : 'scorecard-range-btn px-2 py-1 rounded-md font-semibold text-slate-500 dark:text-slate-400 transition';
+  });
+  renderAnnualTradeScorecard();
+};
+
+function filterScorecardByRange(rawData, yrs) {
+  if (!rawData || !Array.isArray(rawData.rows) || !yrs || yrs <= 0) return rawData;
+  const maxPeriods = rawData.mode === 'monthly' ? yrs * 12 : (rawData.mode === 'quarterly' ? yrs * 4 : yrs);
+  // rows are antichronological (latest first), so slice(0, maxPeriods) keeps the latest N periods
+  const rows = rawData.rows.slice(0, maxPeriods);
+  const totals = {
+    buys: 0, sells: 0, buyAmountBase: 0, sellAmountBase: 0,
+    unrealizedPnlBase: 0, realizedPnlBase: 0, dividendsBase: 0,
+    totalCashGainBase: 0, feesBase: 0, wins: 0, losses: 0, winRatePct: null
+  };
+  rows.forEach(r => {
+    totals.buys += Number(r.buys || 0);
+    totals.sells += Number(r.sells || 0);
+    totals.buyAmountBase = Fin.round(totals.buyAmountBase + Number(r.buyAmountBase || 0), 2);
+    totals.sellAmountBase = Fin.round(totals.sellAmountBase + Number(r.sellAmountBase || 0), 2);
+    totals.unrealizedPnlBase = Fin.round(totals.unrealizedPnlBase + Number(r.unrealizedPnlBase || 0), 2);
+    totals.realizedPnlBase = Fin.round(totals.realizedPnlBase + Number(r.realizedPnlBase || 0), 2);
+    totals.dividendsBase = Fin.round(totals.dividendsBase + Number(r.dividendsBase || 0), 2);
+    totals.totalCashGainBase = Fin.round(totals.totalCashGainBase + Number(r.totalCashGainBase || 0), 2);
+    totals.feesBase = Fin.round(totals.feesBase + Number(r.feesBase || 0), 2);
+    totals.wins += Number(r.wins || 0);
+    totals.losses += Number(r.losses || 0);
+  });
+  if (totals.wins + totals.losses > 0) {
+    totals.winRatePct = Fin.round((totals.wins / (totals.wins + totals.losses)) * 100, 1);
+  }
+  return { ...rawData, rows, totals, rangeYears: yrs };
+}
+
 function renderAnnualTradeScorecard() {
   const tbody = document.getElementById('annual-scorecard-tbody');
   const tfoot = document.getElementById('annual-scorecard-tfoot');
@@ -18802,9 +18854,11 @@ function renderAnnualTradeScorecard() {
   const hdrEl = document.getElementById('scorecard-period-col-hdr');
   if (!tbody || typeof computePeriodicTradeScorecard !== 'function') return;
 
-  const scorecardData = computePeriodicTradeScorecard(scorecardGranularity);
+  const rawScorecardData = computePeriodicTradeScorecard(scorecardGranularity);
+  const scorecardData = filterScorecardByRange(rawScorecardData, scorecardRangeYears);
   if (typeof renderScorecardStackedChart === 'function') renderScorecardStackedChart(scorecardData);
   const { mode, baseCurr, rows, totals } = scorecardData;
+  const rangeLabel = scorecardRangeYears > 0 ? `${scorecardRangeYears}-Y` : 'ALL-TIME';
   const hideMoney = Fin.isPrivacyMode();
 
   if (hdrEl) {
@@ -18813,7 +18867,7 @@ function renderAnnualTradeScorecard() {
   if (badge) {
     badge.textContent = hideMoney
       ? `${totals.buys + totals.sells} Trades · ${totals.winRatePct !== null ? totals.winRatePct + '% Win' : '—'}`
-      : `All-Time Realized + Div: ${Fin.currency(totals.totalCashGainBase, true, baseCurr)}`;
+      : `${scorecardRangeYears > 0 ? `${scorecardRangeYears}-Y` : 'All-Time'} Realized + Div: ${Fin.currency(totals.totalCashGainBase, true, baseCurr)}`;
   }
 
   if (rows.length === 0) {
@@ -18869,7 +18923,7 @@ function renderAnnualTradeScorecard() {
     const totGCls = totals.totalCashGainBase >= 0 ? 'text-emerald-600 dark:text-emerald-400' : 'text-rose-500';
     tfoot.innerHTML = `
       <tr>
-        <td class="py-2 px-3 sticky-col-mobile bg-indigo-50 dark:bg-slate-900 font-extrabold text-slate-900 dark:text-white">ALL-TIME</td>
+        <td class="py-2 px-3 sticky-col-mobile bg-indigo-50 dark:bg-slate-900 font-extrabold text-slate-900 dark:text-white">${rangeLabel}</td>
         <td class="py-2 px-3 text-center font-mono">${totals.buys}B / ${totals.sells}S</td>
         <td class="py-2 px-3 text-right num-font text-emerald-600 dark:text-emerald-400">${hideMoney ? '••••' : (totals.buyAmountBase >= 0.005 ? Fin.currency(totals.buyAmountBase, false, baseCurr) : '-')}</td>
         <td class="py-2 px-3 text-right num-font text-rose-500">${hideMoney ? '••••' : (totals.sellAmountBase >= 0.005 ? Fin.currency(totals.sellAmountBase, false, baseCurr) : '-')}</td>

@@ -5398,6 +5398,8 @@ window.clearInlineQuickPins = function(tabType) {
 };
 
 var scorecardGranularity = 'yearly';
+var scorecardRangeYears = 0; // 0 = ALL, 1 = 1-Y, 2 = 2-Y, 3 = 3-Y
+
 window.setScorecardGranularity = function(mode) {
   scorecardGranularity = ['monthly', 'quarterly', 'yearly'].includes(mode) ? mode : 'yearly';
   document.querySelectorAll('.scorecard-mode-btn').forEach(b => {
@@ -5409,6 +5411,47 @@ window.setScorecardGranularity = function(mode) {
   renderAnnualTradeScorecard();
 };
 
+window.setScorecardRange = function(yrs) {
+  const n = Number(yrs);
+  scorecardRangeYears = [0, 1, 2, 3].includes(n) ? n : 0;
+  document.querySelectorAll('.scorecard-range-btn').forEach(b => {
+    const act = Number(b.getAttribute('data-scorecard-range')) === scorecardRangeYears;
+    b.className = act
+      ? 'scorecard-range-btn px-2 py-1 rounded-md font-semibold bg-white dark:bg-dark-card shadow text-slate-900 dark:text-white transition'
+      : 'scorecard-range-btn px-2 py-1 rounded-md font-semibold text-slate-500 dark:text-slate-400 transition';
+  });
+  renderAnnualTradeScorecard();
+};
+
+function filterScorecardByRange(rawData, yrs) {
+  if (!rawData || !Array.isArray(rawData.rows) || !yrs || yrs <= 0) return rawData;
+  const maxPeriods = rawData.mode === 'monthly' ? yrs * 12 : (rawData.mode === 'quarterly' ? yrs * 4 : yrs);
+  // rows are antichronological (latest first), so slice(0, maxPeriods) keeps the latest N periods
+  const rows = rawData.rows.slice(0, maxPeriods);
+  const totals = {
+    buys: 0, sells: 0, buyAmountBase: 0, sellAmountBase: 0,
+    unrealizedPnlBase: 0, realizedPnlBase: 0, dividendsBase: 0,
+    totalCashGainBase: 0, feesBase: 0, wins: 0, losses: 0, winRatePct: null
+  };
+  rows.forEach(r => {
+    totals.buys += Number(r.buys || 0);
+    totals.sells += Number(r.sells || 0);
+    totals.buyAmountBase = Fin.round(totals.buyAmountBase + Number(r.buyAmountBase || 0), 2);
+    totals.sellAmountBase = Fin.round(totals.sellAmountBase + Number(r.sellAmountBase || 0), 2);
+    totals.unrealizedPnlBase = Fin.round(totals.unrealizedPnlBase + Number(r.unrealizedPnlBase || 0), 2);
+    totals.realizedPnlBase = Fin.round(totals.realizedPnlBase + Number(r.realizedPnlBase || 0), 2);
+    totals.dividendsBase = Fin.round(totals.dividendsBase + Number(r.dividendsBase || 0), 2);
+    totals.totalCashGainBase = Fin.round(totals.totalCashGainBase + Number(r.totalCashGainBase || 0), 2);
+    totals.feesBase = Fin.round(totals.feesBase + Number(r.feesBase || 0), 2);
+    totals.wins += Number(r.wins || 0);
+    totals.losses += Number(r.losses || 0);
+  });
+  if (totals.wins + totals.losses > 0) {
+    totals.winRatePct = Fin.round((totals.wins / (totals.wins + totals.losses)) * 100, 1);
+  }
+  return { ...rawData, rows, totals, rangeYears: yrs };
+}
+
 function renderAnnualTradeScorecard() {
   const tbody = document.getElementById('annual-scorecard-tbody');
   const tfoot = document.getElementById('annual-scorecard-tfoot');
@@ -5416,9 +5459,11 @@ function renderAnnualTradeScorecard() {
   const hdrEl = document.getElementById('scorecard-period-col-hdr');
   if (!tbody || typeof computePeriodicTradeScorecard !== 'function') return;
 
-  const scorecardData = computePeriodicTradeScorecard(scorecardGranularity);
+  const rawScorecardData = computePeriodicTradeScorecard(scorecardGranularity);
+  const scorecardData = filterScorecardByRange(rawScorecardData, scorecardRangeYears);
   if (typeof renderScorecardStackedChart === 'function') renderScorecardStackedChart(scorecardData);
   const { mode, baseCurr, rows, totals } = scorecardData;
+  const rangeLabel = scorecardRangeYears > 0 ? `${scorecardRangeYears}-Y` : 'ALL-TIME';
   const hideMoney = Fin.isPrivacyMode();
 
   if (hdrEl) {
@@ -5427,7 +5472,7 @@ function renderAnnualTradeScorecard() {
   if (badge) {
     badge.textContent = hideMoney
       ? `${totals.buys + totals.sells} Trades · ${totals.winRatePct !== null ? totals.winRatePct + '% Win' : '—'}`
-      : `All-Time Realized + Div: ${Fin.currency(totals.totalCashGainBase, true, baseCurr)}`;
+      : `${scorecardRangeYears > 0 ? `${scorecardRangeYears}-Y` : 'All-Time'} Realized + Div: ${Fin.currency(totals.totalCashGainBase, true, baseCurr)}`;
   }
 
   if (rows.length === 0) {
@@ -5483,7 +5528,7 @@ function renderAnnualTradeScorecard() {
     const totGCls = totals.totalCashGainBase >= 0 ? 'text-emerald-600 dark:text-emerald-400' : 'text-rose-500';
     tfoot.innerHTML = `
       <tr>
-        <td class="py-2 px-3 sticky-col-mobile bg-indigo-50 dark:bg-slate-900 font-extrabold text-slate-900 dark:text-white">ALL-TIME</td>
+        <td class="py-2 px-3 sticky-col-mobile bg-indigo-50 dark:bg-slate-900 font-extrabold text-slate-900 dark:text-white">${rangeLabel}</td>
         <td class="py-2 px-3 text-center font-mono">${totals.buys}B / ${totals.sells}S</td>
         <td class="py-2 px-3 text-right num-font text-emerald-600 dark:text-emerald-400">${hideMoney ? '••••' : (totals.buyAmountBase >= 0.005 ? Fin.currency(totals.buyAmountBase, false, baseCurr) : '-')}</td>
         <td class="py-2 px-3 text-right num-font text-rose-500">${hideMoney ? '••••' : (totals.sellAmountBase >= 0.005 ? Fin.currency(totals.sellAmountBase, false, baseCurr) : '-')}</td>
