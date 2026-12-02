@@ -436,6 +436,7 @@ var tradesCashflowRangeMonths = 120;
 
 var charts = {
   projectedDivCalendar: null,
+  scorecardStacked: null,
   multiCompare: null,
   monthlyHistory: null,
   holdingsStockHistory: null,

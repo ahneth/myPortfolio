@@ -1197,78 +1197,88 @@ table.preset-targets-active td:not(.sticky-col-mobile):not(.col-always):not(.col
         </div>
       </div>
 
-      <!-- Charts Grid 2: Asset Allocation & Transaction Cost Basis Trajectory -->
-      <div class="grid grid-cols-1 lg:grid-cols-12 gap-6">
-        <!-- v3.13.0 Asset Allocation Squarified Treemap -->
-        <div class="lg:col-span-5 bg-white dark:bg-dark-card border border-slate-200 dark:border-dark-border p-4 sm:p-5 rounded-2xl shadow-sm flex flex-col">
-          <div class="flex items-center justify-between gap-2 pb-3 border-b border-slate-100 dark:border-slate-800">
-            <div>
-              <h2 class="font-bold text-slate-900 dark:text-white flex items-center gap-2">
-                <i class="fa-solid fa-table-cells-large text-brand-500"></i> Asset Allocation
-              </h2>
-              <p class="text-xs text-slate-500 dark:text-slate-400">Treemap sorted by market value</p>
-            </div>
-            <div class="flex items-center bg-slate-100 dark:bg-slate-800 p-1 rounded-lg text-xs">
-              <button id="toggle-alloc-ticker" class="px-2 py-1 rounded-md font-semibold text-slate-500 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white transition">Ticker</button>
-              <button id="toggle-alloc-sector" class="px-2 py-1 rounded-md font-semibold bg-white dark:bg-dark-card shadow text-slate-900 dark:text-white transition">Sector</button>
-              <button id="toggle-alloc-currency" class="px-2 py-1 rounded-md font-semibold text-slate-500 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white transition">Currency</button>
-            </div>
+      <!-- v3.14.0 Asset Allocation Squarified Treemap (Full Width) -->
+      <div class="bg-white dark:bg-dark-card border border-slate-200 dark:border-dark-border p-4 sm:p-5 rounded-2xl shadow-sm flex flex-col">
+        <div class="flex items-center justify-between gap-2 pb-3 border-b border-slate-100 dark:border-slate-800">
+          <div>
+            <h2 class="font-bold text-slate-900 dark:text-white flex items-center gap-2">
+              <i class="fa-solid fa-table-cells-large text-brand-500"></i> Asset Allocation
+            </h2>
+            <p class="text-xs text-slate-500 dark:text-slate-400">Treemap sorted by market value</p>
           </div>
-          <div class="flex-1 flex flex-col pt-3">
-            <div class="relative w-full h-[265px] sm:h-[295px] rounded-xl overflow-hidden bg-slate-100 dark:bg-slate-900/70 border border-slate-200/70 dark:border-slate-800">
-              <canvas id="chart-allocation" class="hidden"></canvas>
-              <div id="alloc-treemap-box" class="relative w-full h-full"></div>
-              <div id="chart-alloc-empty" class="hidden absolute inset-0 flex flex-col items-center justify-center text-slate-400 text-sm">
-                <i class="fa-solid fa-table-cells-large text-4xl mb-2 opacity-40"></i>
-                <span>No active positions to display</span>
-              </div>
-            </div>
-            <div id="alloc-treemap-detail" class="mt-2 px-2.5 py-1.5 rounded-lg bg-slate-50 dark:bg-slate-800/70 border border-slate-200/80 dark:border-slate-700/80 flex flex-wrap items-center justify-between gap-2 text-[11px] font-mono text-slate-600 dark:text-slate-300">
-              <span class="text-slate-400">Tap or hover any tile to inspect weight &amp; market value</span>
-            </div>
+          <div class="flex items-center bg-slate-100 dark:bg-slate-800 p-1 rounded-lg text-xs">
+            <button id="toggle-alloc-ticker" class="px-2 py-1 rounded-md font-semibold text-slate-500 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white transition">Ticker</button>
+            <button id="toggle-alloc-sector" class="px-2 py-1 rounded-md font-semibold bg-white dark:bg-dark-card shadow text-slate-900 dark:text-white transition">Sector</button>
+            <button id="toggle-alloc-currency" class="px-2 py-1 rounded-md font-semibold text-slate-500 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white transition">Currency</button>
           </div>
         </div>
-
-        <!-- Realized vs Unrealized P&L Breakdown -->
-        <div class="lg:col-span-7 bg-white dark:bg-dark-card border border-slate-200 dark:border-dark-border p-4 sm:p-5 rounded-2xl shadow-sm flex flex-col">
-          <div class="flex items-center justify-between pb-3 border-b border-slate-100 dark:border-slate-800">
-            <div>
-              <h2 class="font-bold text-slate-900 dark:text-white flex items-center gap-2">
-                <i class="fa-solid fa-chart-simple text-purple-500"></i> P&amp;L Breakdown by Position
-              </h2>
-              <p class="text-xs text-slate-500 dark:text-slate-400">Realized gains vs. unrealized floating paper profits</p>
-            </div>
-            <div class="text-xs text-slate-500 dark:text-slate-400 font-medium hidden sm:block">
-              <span class="inline-flex items-center gap-1.5 mr-3"><span class="w-3 h-1 bg-emerald-500 rounded-full inline-block"></span> Unrealized</span>
-              <span class="inline-flex items-center gap-1.5"><span class="w-3 h-1 bg-indigo-500 rounded-full inline-block"></span> Realized</span>
+        <div class="flex-1 flex flex-col pt-3">
+          <div class="relative w-full h-[265px] sm:h-[310px] rounded-xl overflow-hidden bg-slate-100 dark:bg-slate-900/70 border border-slate-200/70 dark:border-slate-800">
+            <canvas id="chart-allocation" class="hidden"></canvas>
+            <div id="alloc-treemap-box" class="relative w-full h-full"></div>
+            <div id="chart-alloc-empty" class="hidden absolute inset-0 flex flex-col items-center justify-center text-slate-400 text-sm">
+              <i class="fa-solid fa-table-cells-large text-4xl mb-2 opacity-40"></i>
+              <span>No active positions to display</span>
             </div>
           </div>
-          <div class="flex-1 pt-4 chart-container">
-            <canvas id="chart-pnl-breakdown"></canvas>
+          <div id="alloc-treemap-detail" class="mt-2 px-2.5 py-1.5 rounded-lg bg-slate-50 dark:bg-slate-800/70 border border-slate-200/80 dark:border-slate-700/80 flex flex-wrap items-center justify-between gap-2 text-[11px] font-mono text-slate-600 dark:text-slate-300">
+            <span class="text-slate-400">Tap or hover any tile to inspect weight &amp; market value</span>
           </div>
         </div>
       </div>
 
-      <!-- Charts Grid 3: Monthly Dividend Income & Summary Insights -->
-      <div class="grid grid-cols-1 lg:grid-cols-12 gap-6">
-        <!-- Monthly / Cumulative Dividend Bar Chart -->
-        <div class="lg:col-span-7 bg-white dark:bg-dark-card border border-slate-200 dark:border-dark-border p-4 sm:p-5 rounded-2xl shadow-sm flex flex-col">
-          <div class="flex items-center justify-between pb-3 border-b border-slate-100 dark:border-slate-800">
-            <div>
-              <h2 class="font-bold text-slate-900 dark:text-white flex items-center gap-2">
-                <i class="fa-solid fa-hand-holding-dollar text-cyan-500"></i> Monthly &amp; Cumulative Dividend Income
+      <!-- v3.14.0 PERIODIC P&L, DIVIDENDS, BUY/SELL & FEES SCORECARD + STACKED BAR CHART -->
+      <div id="annual-scorecard-card" class="bg-white dark:bg-dark-card border border-slate-200 dark:border-dark-border rounded-2xl shadow-sm overflow-hidden">
+        <div class="p-4 sm:p-5 border-b border-slate-200 dark:border-dark-border flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
+          <div>
+            <div class="flex flex-wrap items-center gap-2">
+              <h2 class="font-bold text-base sm:text-lg text-slate-900 dark:text-white flex items-center gap-2">
+                <i class="fa-solid fa-award text-amber-500"></i> P&amp;L, Dividends, Buy/Sell &amp; Fees Scorecard
               </h2>
-              <p class="text-xs text-slate-500 dark:text-slate-400">Monthly cash dividend distributions over time</p>
+              <span id="annual-scorecard-summary-badge" class="text-[11px] font-mono font-bold px-2.5 py-0.5 rounded-full bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 border border-emerald-500/30">—</span>
             </div>
-            <span class="text-xs px-2.5 py-1 rounded bg-cyan-50 dark:bg-cyan-950/60 text-cyan-600 dark:text-cyan-400 font-semibold" id="chart-div-total-badge">$0.00 Total</span>
+            <p class="text-xs text-slate-500 dark:text-slate-400 mt-0.5">Stacked Unrealized P&amp;L, Realized P&amp;L &amp; Dividends chart with period Buy/Sell, Fees &amp; Win Rate</p>
           </div>
-          <div class="flex-1 pt-4 chart-container">
-            <canvas id="chart-dividends"></canvas>
+          <div class="flex items-center bg-slate-100 dark:bg-slate-800 p-0.5 rounded-lg text-xs self-start sm:self-auto">
+            <button type="button" data-scorecard-mode="monthly" onclick="setScorecardGranularity('monthly')" class="scorecard-mode-btn px-2.5 py-1 rounded-md font-semibold text-slate-500 dark:text-slate-400 transition">Monthly</button>
+            <button type="button" data-scorecard-mode="quarterly" onclick="setScorecardGranularity('quarterly')" class="scorecard-mode-btn px-2.5 py-1 rounded-md font-semibold text-slate-500 dark:text-slate-400 transition">Quarterly</button>
+            <button type="button" data-scorecard-mode="yearly" onclick="setScorecardGranularity('yearly')" class="scorecard-mode-btn px-2.5 py-1 rounded-md font-semibold bg-white dark:bg-dark-card shadow text-slate-900 dark:text-white transition">Yearly</button>
           </div>
         </div>
+        <!-- Stacked Unrealized P&L + Realized P&L + Dividends Chart -->
+        <div class="p-4 sm:p-5 border-b border-slate-100 dark:border-slate-800">
+          <div class="relative chart-container h-[250px] sm:h-[290px] min-h-[250px] sm:min-h-[290px]">
+            <canvas id="chart-scorecard-stacked"></canvas>
+            <div id="chart-scorecard-empty" class="hidden absolute inset-0 flex flex-col items-center justify-center text-slate-400 text-xs">
+              <i class="fa-solid fa-chart-column text-3xl mb-2 opacity-40"></i>
+              <span>Record trades or dividends to view periodic P&amp;L &amp; dividend breakdown</span>
+            </div>
+          </div>
+        </div>
+        <div class="table-responsive-wrapper max-h-[420px] overflow-y-auto">
+          <table class="w-full text-left text-xs whitespace-nowrap compact-log-table">
+            <thead class="sticky top-0 z-10 bg-slate-50 dark:bg-slate-800 text-slate-500 dark:text-slate-400 text-[11px] uppercase tracking-wider font-semibold border-b border-slate-200 dark:border-dark-border">
+              <tr>
+                <th class="py-1.5 px-3 sticky-col-mobile bg-slate-50 dark:bg-slate-800" id="scorecard-period-col-hdr">Year</th>
+                <th class="py-1.5 px-3 text-center">Trades (B/S)</th>
+                <th class="py-1.5 px-3 text-right text-emerald-600 dark:text-emerald-400">Buy Amount</th>
+                <th class="py-1.5 px-3 text-right text-rose-500">Sell Amount</th>
+                <th class="py-1.5 px-3 text-right">Unrealized P&amp;L</th>
+                <th class="py-1.5 px-3 text-right">Realized P&amp;L</th>
+                <th class="py-1.5 px-3 text-right">Dividends</th>
+                <th class="py-1.5 px-3 text-right">Realized + Div</th>
+                <th class="py-1.5 px-3 text-right">Fees Paid</th>
+                <th class="py-1.5 px-3 text-center">Win Rate</th>
+              </tr>
+            </thead>
+            <tbody id="annual-scorecard-tbody" class="divide-y divide-slate-100 dark:divide-slate-800/80"></tbody>
+            <tfoot id="annual-scorecard-tfoot" class="sticky bottom-0 z-10 bg-indigo-50/95 dark:bg-slate-900/95 border-t-2 border-indigo-500/30 font-bold text-xs"></tfoot>
+          </table>
+        </div>
+      </div>
 
-        <!-- Portfolio Insights Column -->
-        <div class="lg:col-span-5 flex flex-col justify-between gap-4">
+      <!-- Portfolio Insights Row -->
+      <div class="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-4">
           <!-- Top Performer card -->
           <div class="bg-white dark:bg-dark-card border border-slate-200 dark:border-dark-border p-4 sm:p-5 rounded-2xl shadow-sm">
             <h3 class="text-xs font-bold uppercase tracking-wider text-slate-400 mb-2.5 flex items-center gap-2">
@@ -1324,7 +1334,6 @@ table.preset-targets-active td:not(.sticky-col-mobile):not(.col-always):not(.col
               <span>No alerts triggered</span>
             </div>
           </div>
-        </div>
       </div>
 
       <!-- v3.8.0 Charts Grid 4: Multi-Ticker Relative Performance & Holdings Correlation Heatmap -->
@@ -1608,46 +1617,6 @@ table.preset-targets-active td:not(.sticky-col-mobile):not(.col-always):not(.col
             <tfoot id="trade-sim-table-foot" class="bg-indigo-50/90 dark:bg-slate-900/90 border-t-2 border-indigo-500/30 font-bold text-xs">
               <!-- Dynamically populated total cost -->
             </tfoot>
-          </table>
-        </div>
-      </div>
-
-      <!-- v3.9.0 PERIODIC P&L, DIVIDENDS, BUY/SELL & FEES SCORECARD -->
-      <div id="annual-scorecard-card" class="bg-white dark:bg-dark-card border border-slate-200 dark:border-dark-border rounded-2xl shadow-sm overflow-hidden">
-        <div class="p-4 sm:p-5 border-b border-slate-200 dark:border-dark-border flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
-          <div>
-            <div class="flex flex-wrap items-center gap-2">
-              <h2 class="font-bold text-base sm:text-lg text-slate-900 dark:text-white flex items-center gap-2">
-                <i class="fa-solid fa-award text-amber-500"></i> P&amp;L, Dividends, Buy/Sell &amp; Fees Scorecard
-              </h2>
-              <span id="annual-scorecard-summary-badge" class="text-[11px] font-mono font-bold px-2.5 py-0.5 rounded-full bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 border border-emerald-500/30">—</span>
-            </div>
-            <p class="text-xs text-slate-500 dark:text-slate-400 mt-0.5">Period Buy/Sell volume, Unrealized P&amp;L change, Realized P&amp;L, Dividends, Fees &amp; Win Rate</p>
-          </div>
-          <div class="flex items-center bg-slate-100 dark:bg-slate-800 p-0.5 rounded-lg text-xs self-start sm:self-auto">
-            <button type="button" data-scorecard-mode="monthly" onclick="setScorecardGranularity('monthly')" class="scorecard-mode-btn px-2.5 py-1 rounded-md font-semibold text-slate-500 dark:text-slate-400 transition">Monthly</button>
-            <button type="button" data-scorecard-mode="quarterly" onclick="setScorecardGranularity('quarterly')" class="scorecard-mode-btn px-2.5 py-1 rounded-md font-semibold text-slate-500 dark:text-slate-400 transition">Quarterly</button>
-            <button type="button" data-scorecard-mode="yearly" onclick="setScorecardGranularity('yearly')" class="scorecard-mode-btn px-2.5 py-1 rounded-md font-semibold bg-white dark:bg-dark-card shadow text-slate-900 dark:text-white transition">Yearly</button>
-          </div>
-        </div>
-        <div class="table-responsive-wrapper max-h-[420px] overflow-y-auto">
-          <table class="w-full text-left text-xs whitespace-nowrap compact-log-table">
-            <thead class="sticky top-0 z-10 bg-slate-50 dark:bg-slate-800 text-slate-500 dark:text-slate-400 text-[11px] uppercase tracking-wider font-semibold border-b border-slate-200 dark:border-dark-border">
-              <tr>
-                <th class="py-1.5 px-3 sticky-col-mobile bg-slate-50 dark:bg-slate-800" id="scorecard-period-col-hdr">Year</th>
-                <th class="py-1.5 px-3 text-center">Trades (B/S)</th>
-                <th class="py-1.5 px-3 text-right text-emerald-600 dark:text-emerald-400">Buy Amount</th>
-                <th class="py-1.5 px-3 text-right text-rose-500">Sell Amount</th>
-                <th class="py-1.5 px-3 text-right">Unrealized P&amp;L</th>
-                <th class="py-1.5 px-3 text-right">Realized P&amp;L</th>
-                <th class="py-1.5 px-3 text-right">Dividends</th>
-                <th class="py-1.5 px-3 text-right">Realized + Div</th>
-                <th class="py-1.5 px-3 text-right">Fees Paid</th>
-                <th class="py-1.5 px-3 text-center">Win Rate</th>
-              </tr>
-            </thead>
-            <tbody id="annual-scorecard-tbody" class="divide-y divide-slate-100 dark:divide-slate-800/80"></tbody>
-            <tfoot id="annual-scorecard-tfoot" class="sticky bottom-0 z-10 bg-indigo-50/95 dark:bg-slate-900/95 border-t-2 border-indigo-500/30 font-bold text-xs"></tfoot>
           </table>
         </div>
       </div>
@@ -3558,25 +3527,25 @@ table.preset-targets-active td:not(.sticky-col-mobile):not(.col-always):not(.col
  */
 
 var APP_VERSION_MANIFEST = {
-  appVersion: '3.13.1',
-  buildId: '20261202_1450',
-  releaseDate: '2026-12-02 14:50 HKT',
-  driveFolder: '/myPortfolio/20261202_1450/',
+  appVersion: '3.14.0',
+  buildId: '20261202_2155',
+  releaseDate: '2026-12-02 21:55 HKT',
+  driveFolder: '/myPortfolio/20261202_2155/',
   modules: {
-    'version.js':   { version: '3.13.1', updated: '20261202_1450', role: 'Version manifest, module registry & v3.13.1 changelog history' },
+    'version.js':   { version: '3.14.0', updated: '20261202_2155', role: 'Version manifest, module registry & v3.14.0 changelog history' },
     'logger.js':    { version: '2.4.0', updated: '20261018_2345', role: 'Centralized telemetry, health checks & diagnostic log store' },
     'utils.js':     { version: '3.1.0', updated: '20261031_1650', role: 'Nominal & Real (Inflation-Adjusted) XIRR solver, Multi-Currency FX & GBp scaling, formatters' },
     'api.js':       { version: '3.7.4', updated: '20261128_1250', role: '1D Intraday Chart Quote Engine (meta.chartPreviousClose) + Unified Cloudflare Worker (quotes, 15Y history, dividends & news)' },
-    'portfolio.js': { version: '3.11.0', updated: '20261129_1110', role: 'Cumulative Buy Cost Basis for Total Return %, Volatility-Adaptive Sell Target & Live Dividend Persistence' },
-    'charts.js':    { version: '3.13.1', updated: '20261202_1450', role: 'Zero-Bounce In-Place chart.update("none") Engine, Dual-Axis Trades Cashflow Chart, SMA & 12M Reg Channel Overlays' },
-    'app.js':       { version: '3.11.1', updated: '20261129_1215', role: 'Cumulative Buy Cost Basis Total Return % across Holdings, Sector Subtotals, Portfolio Total & Dashboard KPI' },
+    'portfolio.js': { version: '3.14.0', updated: '20261202_2155', role: 'Cumulative Buy Cost Basis for Total Return %, Volatility-Adaptive Sell Target & Live Dividend Persistence' },
+    'charts.js':    { version: '3.14.0', updated: '20261202_2155', role: 'Zero-Bounce In-Place chart.update("none") Engine, Dual-Axis Trades Cashflow Chart, SMA & 12M Reg Channel Overlays' },
+    'app.js':       { version: '3.14.0', updated: '20261202_2155', role: 'Cumulative Buy Cost Basis Total Return % across Holdings, Sector Subtotals, Portfolio Total & Dashboard KPI' },
     'styles.css':   { version: '3.6.0', updated: '20261125_1720', role: 'Responsive dark/light glassmorphic styles, signal pills & trend channel badges' },
-    'index.html':   { version: '3.13.1', updated: '20261202_1450', role: 'Self-contained single-file production bundle powered 100% by Cloudflare Worker (zero GitHub JSON files)' }
+    'index.html':   { version: '3.14.0', updated: '20261202_2155', role: 'Self-contained single-file production bundle powered 100% by Cloudflare Worker (zero GitHub JSON files)' }
   },
   changelog: [
     {
       version: '3.6.0',
-      buildId: '20261202_1450',
+      buildId: '20261202_2155',
       date: '2026-11-25',
       title: 'Quant Risk Analytics, Action Radar, Benchmark Overlay, 12M Dividend Calendar & Holdings Presets',
       highlights: [
@@ -3590,7 +3559,7 @@ var APP_VERSION_MANIFEST = {
 
     {
       version: '3.6.0',
-      buildId: '20261202_1450',
+      buildId: '20261202_2155',
       date: '2026-11-24 12:20 HKT',
       summary: 'Fixed Total Return % (and Privacy Mode Realized P&L %) denominator across individual holdings, sector subtotals, Portfolio Total row, and Dashboard KPI to use Cumulative Buy Cost Basis (Active Cost + Sold Cost) instead of remaining active cost alone.',
       changes: [
@@ -7281,6 +7250,7 @@ var tradesCashflowRangeMonths = 120;
 
 var charts = {
   projectedDivCalendar: null,
+  scorecardStacked: null,
   multiCompare: null,
   monthlyHistory: null,
   holdingsStockHistory: null,
@@ -10225,10 +10195,9 @@ function renderCharts() {
   if (isDashVisible) {
     try { renderMonthlyHistoryChart(); } catch (err) { if (typeof AppLogger !== 'undefined') AppLogger.error('Charts', `renderMonthlyHistoryChart failed: ${err.message}`, err); }
     try { renderAllocationChart(); } catch (err) { if (typeof AppLogger !== 'undefined') AppLogger.error('Charts', `renderAllocationChart failed: ${err.message}`, err); }
-    try { renderDividendsChart(); } catch (err) { if (typeof AppLogger !== 'undefined') AppLogger.error('Charts', `renderDividendsChart failed: ${err.message}`, err); }
+    try { if (typeof renderScorecardStackedChart === 'function') renderScorecardStackedChart(); } catch (err) { if (typeof AppLogger !== 'undefined') AppLogger.error('Charts', `renderScorecardStackedChart failed: ${err.message}`, err); }
     try { renderHoldingsCorrelationHeatmap(); } catch (err) { if (typeof AppLogger !== 'undefined') AppLogger.error('Charts', `renderHoldingsCorrelationHeatmap failed: ${err.message}`, err); }
     try { renderMultiTickerCompareChart(); } catch (err) { if (typeof AppLogger !== 'undefined') AppLogger.error('Charts', `renderMultiTickerCompareChart failed: ${err.message}`, err); }
-    try { renderPnlBreakdownChart(); } catch (err) { if (typeof AppLogger !== 'undefined') AppLogger.error('Charts', `renderPnlBreakdownChart failed: ${err.message}`, err); }
   } else if (typeof window.markTabDirty === 'function') {
     window.markTabDirty('dashboard');
   }
@@ -12947,6 +12916,163 @@ function renderProjectedDividendCalendarChart() {
   });
 }
 window.renderProjectedDividendCalendarChart = renderProjectedDividendCalendarChart;
+
+// =========================================================================
+// v3.14.0: STACKED PERIODIC UNREALIZED P&L, REALIZED P&L & DIVIDENDS CHART
+// =========================================================================
+function renderScorecardStackedChart(scorecardData) {
+  const ctx = document.getElementById('chart-scorecard-stacked');
+  const emptyDiv = document.getElementById('chart-scorecard-empty');
+  if (!ctx) return;
+
+  const dataObj = scorecardData || (typeof computePeriodicTradeScorecard === 'function'
+    ? computePeriodicTradeScorecard(typeof scorecardGranularity !== 'undefined' ? scorecardGranularity : 'yearly')
+    : null);
+  if (!dataObj || !Array.isArray(dataObj.rows) || dataObj.rows.length === 0) {
+    if (charts.scorecardStacked) {
+      charts.scorecardStacked.destroy();
+      charts.scorecardStacked = null;
+    }
+    if (emptyDiv) emptyDiv.classList.remove('hidden');
+    return;
+  }
+  if (emptyDiv) emptyDiv.classList.add('hidden');
+
+  const baseCurr = dataObj.baseCurr || portfolio?.baseCurrency || state?.settings?.currency || 'HKD';
+  const hideMoney = Fin.isPrivacyMode();
+  const isDark = document.documentElement.classList.contains('dark');
+
+  // Chronological order (oldest -> newest left to right); cap Monthly view to latest 36 months for readability
+  let chronoRows = dataObj.rows.slice().reverse();
+  if (dataObj.mode === 'monthly' && chronoRows.length > 36) {
+    chronoRows = chronoRows.slice(-36);
+  }
+
+  const labels = chronoRows.map(r => (dataObj.mode === 'monthly' ? r.period.slice(2) : r.period));
+  const fullPeriods = chronoRows.map(r => r.period);
+  const unrealizedData = chronoRows.map(r => Fin.round(Number(r.unrealizedPnlBase || 0), 2));
+  const realizedData = chronoRows.map(r => Fin.round(Number(r.realizedPnlBase || 0), 2));
+  const dividendsData = chronoRows.map(r => Fin.round(Number(r.dividendsBase || 0), 2));
+  const netTotalData = chronoRows.map((r, i) => Fin.round(unrealizedData[i] + realizedData[i] + dividendsData[i], 2));
+
+  const sig = JSON.stringify({ mode: dataObj.mode, isDark, hideMoney, baseCurr, fullPeriods });
+  if (charts.scorecardStacked && charts.scorecardStacked._renderSig === sig) {
+    charts.scorecardStacked.data.datasets[0].data = unrealizedData;
+    charts.scorecardStacked.data.datasets[1].data = realizedData;
+    charts.scorecardStacked.data.datasets[2].data = dividendsData;
+    charts.scorecardStacked.data.datasets[3].data = netTotalData;
+    charts.scorecardStacked.update('none');
+    return;
+  }
+  if (charts.scorecardStacked) charts.scorecardStacked.destroy();
+
+  charts.scorecardStacked = new Chart(ctx, {
+    type: 'bar',
+    data: {
+      labels,
+      datasets: [
+        {
+          type: 'bar',
+          label: 'Unrealized P&L',
+          data: unrealizedData,
+          backgroundColor: 'rgba(139, 92, 246, 0.80)',
+          borderColor: '#8b5cf6',
+          borderWidth: 1,
+          borderRadius: 3,
+          stack: 'pnlStack',
+          order: 2
+        },
+        {
+          type: 'bar',
+          label: 'Realized P&L',
+          data: realizedData,
+          backgroundColor: 'rgba(16, 185, 129, 0.82)',
+          borderColor: '#10b981',
+          borderWidth: 1,
+          borderRadius: 3,
+          stack: 'pnlStack',
+          order: 2
+        },
+        {
+          type: 'bar',
+          label: 'Dividends',
+          data: dividendsData,
+          backgroundColor: 'rgba(6, 182, 212, 0.85)',
+          borderColor: '#06b6d4',
+          borderWidth: 1,
+          borderRadius: 3,
+          stack: 'pnlStack',
+          order: 2
+        },
+        {
+          type: 'line',
+          label: 'Net Total',
+          data: netTotalData,
+          borderColor: '#f59e0b',
+          backgroundColor: '#f59e0b',
+          borderWidth: 1.8,
+          borderDash: [4, 3],
+          pointRadius: chronoRows.length > 20 ? 2 : 3.5,
+          pointHoverRadius: 5,
+          tension: 0.25,
+          fill: false,
+          order: 1
+        }
+      ]
+    },
+    options: {
+      responsive: true,
+      maintainAspectRatio: false,
+      interaction: { mode: 'index', intersect: false },
+      scales: {
+        x: {
+          stacked: true,
+          grid: { display: false },
+          ticks: {
+            color: isDark ? '#94a3b8' : '#64748b',
+            font: { size: 10 },
+            maxRotation: 45
+          }
+        },
+        y: {
+          stacked: true,
+          grid: {
+            color: (c) => (c.tick && c.tick.value === 0)
+              ? (isDark ? 'rgba(255,255,255,0.22)' : 'rgba(15,23,42,0.22)')
+              : (isDark ? 'rgba(255,255,255,0.05)' : 'rgba(0,0,0,0.05)')
+          },
+          ticks: {
+            color: isDark ? '#94a3b8' : '#64748b',
+            font: { size: 10 },
+            callback: (v) => hideMoney ? '••••' : Fin.currency(v, false, baseCurr)
+          }
+        }
+      },
+      plugins: {
+        legend: {
+          position: 'bottom',
+          labels: { boxWidth: 11, color: isDark ? '#94a3b8' : '#475569', font: { size: 10.5 } }
+        },
+        tooltip: {
+          callbacks: {
+            title: (items) => {
+              if (!items || !items.length) return '';
+              return fullPeriods[items[0].dataIndex] || items[0].label;
+            },
+            label: (c) => {
+              const v = Number(c.raw || 0);
+              if (hideMoney) return ` ${c.dataset.label}: ••••`;
+              return ` ${c.dataset.label}: ${Fin.currency(v, true, baseCurr)}`;
+            }
+          }
+        }
+      }
+    }
+  });
+  charts.scorecardStacked._renderSig = sig;
+}
+window.renderScorecardStackedChart = renderScorecardStackedChart;
+
 
 // =========================================================================
 // v3.8.0: HOLDINGS CORRELATION HEATMAP (DASHBOARD)
@@ -18676,7 +18802,9 @@ function renderAnnualTradeScorecard() {
   const hdrEl = document.getElementById('scorecard-period-col-hdr');
   if (!tbody || typeof computePeriodicTradeScorecard !== 'function') return;
 
-  const { mode, baseCurr, rows, totals } = computePeriodicTradeScorecard(scorecardGranularity);
+  const scorecardData = computePeriodicTradeScorecard(scorecardGranularity);
+  if (typeof renderScorecardStackedChart === 'function') renderScorecardStackedChart(scorecardData);
+  const { mode, baseCurr, rows, totals } = scorecardData;
   const hideMoney = Fin.isPrivacyMode();
 
   if (hdrEl) {

@@ -67,10 +67,9 @@ function renderCharts() {
   if (isDashVisible) {
     try { renderMonthlyHistoryChart(); } catch (err) { if (typeof AppLogger !== 'undefined') AppLogger.error('Charts', `renderMonthlyHistoryChart failed: ${err.message}`, err); }
     try { renderAllocationChart(); } catch (err) { if (typeof AppLogger !== 'undefined') AppLogger.error('Charts', `renderAllocationChart failed: ${err.message}`, err); }
-    try { renderDividendsChart(); } catch (err) { if (typeof AppLogger !== 'undefined') AppLogger.error('Charts', `renderDividendsChart failed: ${err.message}`, err); }
+    try { if (typeof renderScorecardStackedChart === 'function') renderScorecardStackedChart(); } catch (err) { if (typeof AppLogger !== 'undefined') AppLogger.error('Charts', `renderScorecardStackedChart failed: ${err.message}`, err); }
     try { renderHoldingsCorrelationHeatmap(); } catch (err) { if (typeof AppLogger !== 'undefined') AppLogger.error('Charts', `renderHoldingsCorrelationHeatmap failed: ${err.message}`, err); }
     try { renderMultiTickerCompareChart(); } catch (err) { if (typeof AppLogger !== 'undefined') AppLogger.error('Charts', `renderMultiTickerCompareChart failed: ${err.message}`, err); }
-    try { renderPnlBreakdownChart(); } catch (err) { if (typeof AppLogger !== 'undefined') AppLogger.error('Charts', `renderPnlBreakdownChart failed: ${err.message}`, err); }
   } else if (typeof window.markTabDirty === 'function') {
     window.markTabDirty('dashboard');
   }
@@ -2789,6 +2788,163 @@ function renderProjectedDividendCalendarChart() {
   });
 }
 window.renderProjectedDividendCalendarChart = renderProjectedDividendCalendarChart;
+
+// =========================================================================
+// v3.14.0: STACKED PERIODIC UNREALIZED P&L, REALIZED P&L & DIVIDENDS CHART
+// =========================================================================
+function renderScorecardStackedChart(scorecardData) {
+  const ctx = document.getElementById('chart-scorecard-stacked');
+  const emptyDiv = document.getElementById('chart-scorecard-empty');
+  if (!ctx) return;
+
+  const dataObj = scorecardData || (typeof computePeriodicTradeScorecard === 'function'
+    ? computePeriodicTradeScorecard(typeof scorecardGranularity !== 'undefined' ? scorecardGranularity : 'yearly')
+    : null);
+  if (!dataObj || !Array.isArray(dataObj.rows) || dataObj.rows.length === 0) {
+    if (charts.scorecardStacked) {
+      charts.scorecardStacked.destroy();
+      charts.scorecardStacked = null;
+    }
+    if (emptyDiv) emptyDiv.classList.remove('hidden');
+    return;
+  }
+  if (emptyDiv) emptyDiv.classList.add('hidden');
+
+  const baseCurr = dataObj.baseCurr || portfolio?.baseCurrency || state?.settings?.currency || 'HKD';
+  const hideMoney = Fin.isPrivacyMode();
+  const isDark = document.documentElement.classList.contains('dark');
+
+  // Chronological order (oldest -> newest left to right); cap Monthly view to latest 36 months for readability
+  let chronoRows = dataObj.rows.slice().reverse();
+  if (dataObj.mode === 'monthly' && chronoRows.length > 36) {
+    chronoRows = chronoRows.slice(-36);
+  }
+
+  const labels = chronoRows.map(r => (dataObj.mode === 'monthly' ? r.period.slice(2) : r.period));
+  const fullPeriods = chronoRows.map(r => r.period);
+  const unrealizedData = chronoRows.map(r => Fin.round(Number(r.unrealizedPnlBase || 0), 2));
+  const realizedData = chronoRows.map(r => Fin.round(Number(r.realizedPnlBase || 0), 2));
+  const dividendsData = chronoRows.map(r => Fin.round(Number(r.dividendsBase || 0), 2));
+  const netTotalData = chronoRows.map((r, i) => Fin.round(unrealizedData[i] + realizedData[i] + dividendsData[i], 2));
+
+  const sig = JSON.stringify({ mode: dataObj.mode, isDark, hideMoney, baseCurr, fullPeriods });
+  if (charts.scorecardStacked && charts.scorecardStacked._renderSig === sig) {
+    charts.scorecardStacked.data.datasets[0].data = unrealizedData;
+    charts.scorecardStacked.data.datasets[1].data = realizedData;
+    charts.scorecardStacked.data.datasets[2].data = dividendsData;
+    charts.scorecardStacked.data.datasets[3].data = netTotalData;
+    charts.scorecardStacked.update('none');
+    return;
+  }
+  if (charts.scorecardStacked) charts.scorecardStacked.destroy();
+
+  charts.scorecardStacked = new Chart(ctx, {
+    type: 'bar',
+    data: {
+      labels,
+      datasets: [
+        {
+          type: 'bar',
+          label: 'Unrealized P&L',
+          data: unrealizedData,
+          backgroundColor: 'rgba(139, 92, 246, 0.80)',
+          borderColor: '#8b5cf6',
+          borderWidth: 1,
+          borderRadius: 3,
+          stack: 'pnlStack',
+          order: 2
+        },
+        {
+          type: 'bar',
+          label: 'Realized P&L',
+          data: realizedData,
+          backgroundColor: 'rgba(16, 185, 129, 0.82)',
+          borderColor: '#10b981',
+          borderWidth: 1,
+          borderRadius: 3,
+          stack: 'pnlStack',
+          order: 2
+        },
+        {
+          type: 'bar',
+          label: 'Dividends',
+          data: dividendsData,
+          backgroundColor: 'rgba(6, 182, 212, 0.85)',
+          borderColor: '#06b6d4',
+          borderWidth: 1,
+          borderRadius: 3,
+          stack: 'pnlStack',
+          order: 2
+        },
+        {
+          type: 'line',
+          label: 'Net Total',
+          data: netTotalData,
+          borderColor: '#f59e0b',
+          backgroundColor: '#f59e0b',
+          borderWidth: 1.8,
+          borderDash: [4, 3],
+          pointRadius: chronoRows.length > 20 ? 2 : 3.5,
+          pointHoverRadius: 5,
+          tension: 0.25,
+          fill: false,
+          order: 1
+        }
+      ]
+    },
+    options: {
+      responsive: true,
+      maintainAspectRatio: false,
+      interaction: { mode: 'index', intersect: false },
+      scales: {
+        x: {
+          stacked: true,
+          grid: { display: false },
+          ticks: {
+            color: isDark ? '#94a3b8' : '#64748b',
+            font: { size: 10 },
+            maxRotation: 45
+          }
+        },
+        y: {
+          stacked: true,
+          grid: {
+            color: (c) => (c.tick && c.tick.value === 0)
+              ? (isDark ? 'rgba(255,255,255,0.22)' : 'rgba(15,23,42,0.22)')
+              : (isDark ? 'rgba(255,255,255,0.05)' : 'rgba(0,0,0,0.05)')
+          },
+          ticks: {
+            color: isDark ? '#94a3b8' : '#64748b',
+            font: { size: 10 },
+            callback: (v) => hideMoney ? '••••' : Fin.currency(v, false, baseCurr)
+          }
+        }
+      },
+      plugins: {
+        legend: {
+          position: 'bottom',
+          labels: { boxWidth: 11, color: isDark ? '#94a3b8' : '#475569', font: { size: 10.5 } }
+        },
+        tooltip: {
+          callbacks: {
+            title: (items) => {
+              if (!items || !items.length) return '';
+              return fullPeriods[items[0].dataIndex] || items[0].label;
+            },
+            label: (c) => {
+              const v = Number(c.raw || 0);
+              if (hideMoney) return ` ${c.dataset.label}: ••••`;
+              return ` ${c.dataset.label}: ${Fin.currency(v, true, baseCurr)}`;
+            }
+          }
+        }
+      }
+    }
+  });
+  charts.scorecardStacked._renderSig = sig;
+}
+window.renderScorecardStackedChart = renderScorecardStackedChart;
+
 
 // =========================================================================
 // v3.8.0: HOLDINGS CORRELATION HEATMAP (DASHBOARD)

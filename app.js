@@ -5416,7 +5416,9 @@ function renderAnnualTradeScorecard() {
   const hdrEl = document.getElementById('scorecard-period-col-hdr');
   if (!tbody || typeof computePeriodicTradeScorecard !== 'function') return;
 
-  const { mode, baseCurr, rows, totals } = computePeriodicTradeScorecard(scorecardGranularity);
+  const scorecardData = computePeriodicTradeScorecard(scorecardGranularity);
+  if (typeof renderScorecardStackedChart === 'function') renderScorecardStackedChart(scorecardData);
+  const { mode, baseCurr, rows, totals } = scorecardData;
   const hideMoney = Fin.isPrivacyMode();
 
   if (hdrEl) {
