@@ -165,9 +165,9 @@ function attachTimeAxisZoomPan(chart, opts = {}) {
     resetBtn.innerHTML = `<i class="fa-solid fa-rotate-left text-[9px]"></i> ${resetLabel}`;
     resetBtn.addEventListener('click', (e) => { e.stopPropagation(); resetZoom(); });
 
+    ctrlBar.appendChild(resetBtn);
     ctrlBar.appendChild(zoomOutBtn);
     ctrlBar.appendChild(zoomInBtn);
-    ctrlBar.appendChild(resetBtn);
     parentEl.appendChild(ctrlBar);
   }
 
