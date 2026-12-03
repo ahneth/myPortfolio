@@ -2795,7 +2795,7 @@ function renderTradesBalanceCashflowChart() {
 
   const isDark = document.documentElement.classList.contains('dark');
   const isMobile = DeviceDetector.profile.effectiveMode === 'mobile';
-  const sig = JSON.stringify({ rangeMonths, isDark, baseCurr, labelsLen: labels.length });
+  const sig = JSON.stringify({ rangeMonths: 180, isDark, baseCurr, labelsLen: labels.length });
 
   if (charts.tradesBalanceCashflow && charts.tradesBalanceCashflow._renderSig === sig && charts.tradesBalanceCashflow.data?.datasets?.length === 7) {
     const ch = charts.tradesBalanceCashflow;
