@@ -1,28 +1,77 @@
 
-// A5: Custom Chart.js HUD Vertical Crosshair Plugin
+// A5 + v3.15.0: Custom Chart.js HUD Vertical Crosshair & Selection Marker Plugin
 var hudCrosshairPlugin = {
   id: 'hudCrosshair',
   afterDraw: (chart) => {
-    if (chart.tooltip?._active && chart.tooltip._active.length) {
-      const activePoint = chart.tooltip._active[0];
-      const ctx = chart.ctx;
-      const x = activePoint.element.x;
-      const topY = chart.chartArea.top;
-      const bottomY = chart.chartArea.bottom;
-
-      ctx.save();
-      ctx.beginPath();
-      ctx.moveTo(x, topY);
-      ctx.lineTo(x, bottomY);
-      ctx.lineWidth = 1;
-      const isDark = document.documentElement.classList.contains('dark');
-      ctx.strokeStyle = isDark ? 'rgba(255, 255, 255, 0.22)' : 'rgba(15, 23, 42, 0.18)';
-      ctx.setLineDash([3, 3]);
-      ctx.stroke();
-      ctx.restore();
+    const activeEls = (chart.getActiveElements && chart.getActiveElements().length)
+      ? chart.getActiveElements()
+      : (chart.tooltip?._active || []);
+    let selIdx = null;
+    let x = null;
+    if (activeEls && activeEls.length > 0 && activeEls[0]?.element) {
+      selIdx = activeEls[0].index;
+      x = activeEls[0].element.x;
+    } else if (Number.isInteger(chart._selectedIndex) && chart.scales?.x) {
+      selIdx = chart._selectedIndex;
+      const px = chart.scales.x.getPixelForValue(selIdx);
+      if (Number.isFinite(px)) x = px;
     }
+    if (x === null || !chart.chartArea) return;
+
+    const ctx = chart.ctx;
+    const topY = chart.chartArea.top;
+    const bottomY = chart.chartArea.bottom;
+    const isDark = document.documentElement.classList.contains('dark');
+
+    ctx.save();
+    ctx.beginPath();
+    ctx.moveTo(x, topY);
+    ctx.lineTo(x, bottomY);
+    ctx.lineWidth = 1.2;
+    ctx.strokeStyle = isDark ? 'rgba(226, 232, 240, 0.35)' : 'rgba(15, 23, 42, 0.28)';
+    ctx.setLineDash([3, 3]);
+    ctx.stroke();
+    ctx.setLineDash([]);
+
+    if (chart._drawSelectionMarkers && Number.isInteger(selIdx)) {
+      (chart.data?.datasets || []).forEach((ds, dsIdx) => {
+        if (!chart.isDatasetVisible(dsIdx)) return;
+        const meta = chart.getDatasetMeta(dsIdx);
+        if (!meta || meta.type === 'bar') return;
+        const pt = meta.data?.[selIdx];
+        if (!pt || !Number.isFinite(pt.x) || !Number.isFinite(pt.y)) return;
+        const rawVal = ds.data?.[selIdx];
+        if (rawVal === null || rawVal === undefined || !Number.isFinite(Number(rawVal))) return;
+        const col = Array.isArray(ds.borderColor) ? ds.borderColor[selIdx] : (ds.borderColor || '#10b981');
+        ctx.beginPath();
+        ctx.arc(pt.x, pt.y, 4, 0, Math.PI * 2);
+        ctx.fillStyle = col;
+        ctx.fill();
+        ctx.lineWidth = 1.5;
+        ctx.strokeStyle = isDark ? '#0f172a' : '#ffffff';
+        ctx.stroke();
+      });
+    }
+    ctx.restore();
   }
 };
+
+function renderDockedChartDetail(elId, badgeText, rows, extraRightHtml = '') {
+  const el = document.getElementById(elId);
+  if (!el) return;
+  const parts = [];
+  if (badgeText) {
+    parts.push(`<span class="px-1.5 py-0.5 rounded bg-slate-200/80 dark:bg-slate-700/80 text-slate-900 dark:text-white font-bold">${badgeText}</span>`);
+  }
+  (rows || []).forEach(r => {
+    const sw = r.color
+      ? `<span class="inline-block w-2.5 h-2.5 rounded-sm shrink-0" style="background:${r.color};"></span>`
+      : '';
+    parts.push(`<span class="inline-flex items-center gap-1.5">${sw}<span class="text-slate-500 dark:text-slate-400">${r.label}:</span> <strong class="${r.valueClass || 'text-slate-900 dark:text-white'}">${r.value}</strong></span>`);
+  });
+  if (extraRightHtml) parts.push(extraRightHtml);
+  el.innerHTML = parts.join('');
+}
 if (typeof Chart !== 'undefined' && !Chart.registry?.plugins?.get('hudCrosshair')) {
   Chart.register(hudCrosshairPlugin);
 }
@@ -566,6 +615,11 @@ function renderMonthlyHistoryChart() {
       existingChart.data.datasets[0].pointBackgroundColor = lineColor;
       if (benchSeries && existingChart.data.datasets[1]) existingChart.data.datasets[1].data = benchSeries;
       existingChart.update('none');
+      if (typeof existingChart._renderDetail === 'function') {
+        const lastI = Math.max(0, labels.length - 1);
+        existingChart._selectedIndex = Math.min(existingChart._selectedIndex ?? lastI, lastI);
+        existingChart._renderDetail(existingChart._selectedIndex);
+      }
       return;
     }
     if (existingChart) existingChart.destroy();
@@ -751,19 +805,48 @@ function renderMonthlyHistoryChart() {
             labels: { color: isDark ? '#cbd5e1' : '#334155', font: { size: 11 } }
           },
           tooltip: {
-            callbacks: {
-              label: (c) => {
-                if (c.dataset.yAxisID === 'y1') {
-                  return ` ${c.dataset.label}: ${Fin.percent(c.raw, true)}`;
-                }
-                return ` ${c.dataset.label}: ${Fin.currency(c.raw, true, baseCurr)}`;
-              }
+            enabled: false,
+            external: (context) => {
+              const items = context?.tooltip?.dataPoints;
+              if (!items || !items.length) return;
+              const idx = items[0].dataIndex;
+              const ch = context.chart;
+              ch._selectedIndex = idx;
+              if (typeof ch._renderDetail === 'function') ch._renderDetail(idx);
             }
+          }
+        },
+        onClick: (evt, activeEls, ch) => {
+          if (activeEls && activeEls.length > 0) {
+            const idx = activeEls[0].index;
+            ch._selectedIndex = idx;
+            if (typeof ch._renderDetail === 'function') ch._renderDetail(idx);
+            ch.draw();
           }
         }
       }
     });
+    const renderMhReturnDetail = (idx) => {
+      const ch = charts.monthlyHistory;
+      if (!ch) return;
+      const curLabels = ch.data.labels || [];
+      if (!curLabels.length) return;
+      const i = Math.max(0, Math.min(curLabels.length - 1, idx));
+      const rows = (ch.data.datasets || []).map(ds => {
+        const v = ds.data?.[i];
+        if (v === null || v === undefined || !Number.isFinite(Number(v))) return null;
+        const isPct = ds.yAxisID === 'y1';
+        const valStr = isPct ? Fin.percent(v, true) : (Fin.isPrivacyMode() ? '••••••' : Fin.currency(v, true, baseCurr));
+        const valCls = Number(v) >= 0 ? 'text-emerald-500' : 'text-rose-500';
+        return { label: ds.label.replace(/\s*\([^)]*\)$/, ''), value: valStr, color: ds.borderColor, valueClass: valCls };
+      }).filter(Boolean);
+      renderDockedChartDetail('monthly-history-detail', curLabels[i], rows);
+    };
     charts.monthlyHistory._renderSig = sig;
+    charts.monthlyHistory._drawSelectionMarkers = true;
+    charts.monthlyHistory._renderDetail = renderMhReturnDetail;
+    charts.monthlyHistory._selectedIndex = labels.length - 1;
+    renderMhReturnDetail(labels.length - 1);
     return;
   }
 
@@ -838,14 +921,50 @@ function renderMonthlyHistoryChart() {
           labels: { color: isDark ? '#cbd5e1' : '#334155', font: { size: 11 } }
         },
         tooltip: {
-          callbacks: {
-            label: (c) => ` ${c.dataset.label}: ${Fin.currency(c.raw, false, baseCurr)}`
+          enabled: false,
+          external: (context) => {
+            const items = context?.tooltip?.dataPoints;
+            if (!items || !items.length) return;
+            const idx = items[0].dataIndex;
+            const ch = context.chart;
+            ch._selectedIndex = idx;
+            if (typeof ch._renderDetail === 'function') ch._renderDetail(idx);
           }
+        }
+      },
+      onClick: (evt, activeEls, ch) => {
+        if (activeEls && activeEls.length > 0) {
+          const idx = activeEls[0].index;
+          ch._selectedIndex = idx;
+          if (typeof ch._renderDetail === 'function') ch._renderDetail(idx);
+          ch.draw();
         }
       }
     }
   });
+  const renderMhBalDetail = (idx) => {
+    const ch = charts.monthlyHistory;
+    if (!ch) return;
+    const curLabels = ch.data.labels || [];
+    if (!curLabels.length) return;
+    const i = Math.max(0, Math.min(curLabels.length - 1, idx));
+    const hide = Fin.isPrivacyMode();
+    const rows = (ch.data.datasets || []).map(ds => {
+      const v = ds.data?.[i];
+      if (v === null || v === undefined || !Number.isFinite(Number(v))) return null;
+      return {
+        label: ds.label.replace(/\s*\([^)]*\)$/, ''),
+        value: hide ? '••••••' : Fin.currency(v, false, baseCurr),
+        color: ds.borderColor
+      };
+    }).filter(Boolean);
+    renderDockedChartDetail('monthly-history-detail', curLabels[i], rows);
+  };
   charts.monthlyHistory._renderSig = sig;
+  charts.monthlyHistory._drawSelectionMarkers = true;
+  charts.monthlyHistory._renderDetail = renderMhBalDetail;
+  charts.monthlyHistory._selectedIndex = labels.length - 1;
+  renderMhBalDetail(labels.length - 1);
 }
 
 /**
@@ -2444,37 +2563,55 @@ function renderTradesBalanceCashflowChart() {
           }
         },
         tooltip: {
-          filter: (item) => {
-            if (item.dataset.type === 'bar') {
-              return Number(item.raw) > 0;
-            }
-            return true;
-          },
-          callbacks: {
-            label: (c) => {
-              const val = Number(c.raw || 0);
-              return ` ${c.dataset.label}: ${Fin.currency(val, false, baseCurr)}`;
-            },
-            footer: (items) => {
-              if (!items || items.length === 0) return '';
-              const idx = items[0].dataIndex;
-              const sd = items[0].chart?._seriesData || seriesData;
-              const totBal = sd.balanceSeries?.[idx] || 0;
-              const totIn = Fin.round((sd.inflowDepositsSeries?.[idx] || 0) + (sd.inflowDividendsSeries?.[idx] || 0) + (sd.inflowSellsSeries?.[idx] || 0), 2);
-              const totOut = Fin.round((sd.outflowBuysSeries?.[idx] || 0) + (sd.outflowWithdrawalsSeries?.[idx] || 0), 2);
-              const lines = [`Total Portfolio Balance: ${Fin.currency(totBal, false, baseCurr)}`];
-              if (totIn > 0 || totOut > 0) {
-                lines.push(`Inflows: +${Fin.currency(totIn, false, baseCurr)} | Outflows: -${Fin.currency(totOut, false, baseCurr)}`);
-              }
-              return lines;
-            }
+          enabled: false,
+          external: (context) => {
+            const items = context?.tooltip?.dataPoints;
+            if (!items || !items.length) return;
+            const idx = items[0].dataIndex;
+            const ch = context.chart;
+            ch._selectedIndex = idx;
+            if (typeof ch._renderDetail === 'function') ch._renderDetail(idx);
           }
+        }
+      },
+      onClick: (evt, activeEls, ch) => {
+        if (activeEls && activeEls.length > 0) {
+          const idx = activeEls[0].index;
+          ch._selectedIndex = idx;
+          if (typeof ch._renderDetail === 'function') ch._renderDetail(idx);
+          ch.draw();
         }
       }
     }
   });
+  const renderTradesCashflowDetail = (idx) => {
+    const ch = charts.tradesBalanceCashflow;
+    if (!ch) return;
+    const curLabels = ch.data.labels || [];
+    if (!curLabels.length) return;
+    const i = Math.max(0, Math.min(curLabels.length - 1, idx));
+    const hide = Fin.isPrivacyMode();
+    const sd = ch._seriesData || seriesData;
+    const rows = [];
+    (ch.data.datasets || []).forEach(ds => {
+      const val = Number(ds.data?.[i] || 0);
+      if (ds.type === 'bar' && val <= 0) return;
+      rows.push({
+        label: ds.label,
+        value: hide ? '••••••' : Fin.currency(val, false, baseCurr),
+        color: ds.borderColor || ds.backgroundColor
+      });
+    });
+    const totBal = sd.balanceSeries?.[i] || 0;
+    const extra = `<span class="px-1.5 py-0.5 rounded bg-brand-500/15 text-brand-600 dark:text-brand-400 font-bold">Total: ${hide ? '••••••' : Fin.currency(totBal, false, baseCurr)}</span>`;
+    renderDockedChartDetail('trades-cashflow-detail', curLabels[i], rows, extra);
+  };
   charts.tradesBalanceCashflow._renderSig = sig;
   charts.tradesBalanceCashflow._seriesData = seriesData;
+  charts.tradesBalanceCashflow._drawSelectionMarkers = true;
+  charts.tradesBalanceCashflow._renderDetail = renderTradesCashflowDetail;
+  charts.tradesBalanceCashflow._selectedIndex = labels.length - 1;
+  renderTradesCashflowDetail(labels.length - 1);
 }
 
 window.renderTradesBalanceCashflowChart = renderTradesBalanceCashflowChart;
@@ -2736,6 +2873,52 @@ function renderProjectedDividendCalendarChart() {
     }
   };
 
+  const isMobile = typeof window !== 'undefined' && window.innerWidth < 640;
+  const tickerColorMap = {};
+  visibleTickers.forEach((sym, idx) => {
+    tickerColorMap[sym] = palette[idx % palette.length];
+  });
+
+  const renderDivMonthDetail = (idx) => {
+    const detailEl = document.getElementById('div-calendar-detail');
+    if (!detailEl) return;
+    const i = Math.max(0, Math.min(23, Number(idx)));
+    const isActual = i < 12;
+    const monthStr = ymList[i];
+    const totalAmt = monthlyTotals[i] || 0;
+    const tagCls = isActual
+      ? 'bg-emerald-500/15 text-emerald-600 dark:text-emerald-400 border border-emerald-500/30'
+      : 'bg-cyan-500/15 text-cyan-600 dark:text-cyan-400 border border-cyan-500/30';
+
+    const payingTickers = visibleTickers
+      .map(sym => ({ sym, amt: Number(allTickerSeries[sym]?.[i] || 0), color: tickerColorMap[sym] || '#06b6d4' }))
+      .filter(t => t.amt > 0.005)
+      .sort((a, b) => b.amt - a.amt);
+
+    const headerHtml = `
+      <div class="flex flex-wrap items-center justify-between gap-2">
+        <div class="flex items-center gap-2">
+          <span class="px-1.5 py-0.5 rounded bg-slate-200/80 dark:bg-slate-700/80 text-slate-900 dark:text-white font-bold">${monthStr}</span>
+          <span class="px-1.5 py-0.5 rounded text-[10px] font-bold uppercase ${tagCls}">${isActual ? 'Actual' : 'Projected'}</span>
+          <span class="text-[10px] text-slate-400">${payingTickers.length} ${payingTickers.length === 1 ? 'ticker' : 'tickers'}</span>
+        </div>
+        <div class="font-bold ${isActual ? 'text-emerald-600 dark:text-emerald-400' : 'text-cyan-600 dark:text-cyan-400'}">
+          Month Total: ${hideMoney ? '••••••' : Fin.currency(totalAmt, false, baseCurr)}
+        </div>
+      </div>`;
+
+    const chipsHtml = payingTickers.length > 0
+      ? `<div class="flex flex-wrap gap-1.5 pt-0.5">${payingTickers.map(t => `
+          <span class="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-md bg-white dark:bg-dark-card border border-slate-200/80 dark:border-slate-700/80 text-[10.5px]">
+            <span class="w-2.5 h-2.5 rounded-sm shrink-0" style="background:${t.color};"></span>
+            <span class="font-bold text-slate-800 dark:text-slate-100">${t.sym}</span>
+            <span class="text-slate-600 dark:text-slate-300">${hideMoney ? '••••' : Fin.currency(t.amt, false, baseCurr)}</span>
+          </span>`).join('')}</div>`
+      : `<div class="text-[10.5px] text-slate-400">No dividend payouts in ${monthStr}</div>`;
+
+    detailEl.innerHTML = headerHtml + chipsHtml;
+  };
+
   if (charts.projectedDivCalendar) charts.projectedDivCalendar.destroy();
   charts.projectedDivCalendar = new Chart(ctx, {
     type: 'bar',
@@ -2744,11 +2927,26 @@ function renderProjectedDividendCalendarChart() {
     options: {
       responsive: true,
       maintainAspectRatio: false,
+      interaction: { mode: 'index', intersect: false },
+      onClick: (evt, activeEls, ch) => {
+        if (activeEls && activeEls.length > 0) {
+          const idx = activeEls[0].index;
+          ch._selectedIndex = idx;
+          renderDivMonthDetail(idx);
+          ch.draw();
+        }
+      },
       scales: {
         x: {
           stacked: true,
           grid: { display: false },
-          ticks: { color: isDark ? '#94a3b8' : '#64748b', font: { size: 9.5 }, maxRotation: 45, autoSkip: false }
+          ticks: {
+            color: isDark ? '#94a3b8' : '#64748b',
+            font: { size: isMobile ? 9 : 10 },
+            maxRotation: 35,
+            autoSkip: true,
+            maxTicksLimit: isMobile ? 7 : 12
+          }
         },
         y: {
           stacked: true,
@@ -2767,25 +2965,21 @@ function renderProjectedDividendCalendarChart() {
           labels: { boxWidth: 10, color: isDark ? '#94a3b8' : '#475569', font: { size: 10 } }
         },
         tooltip: {
-          callbacks: {
-            title: (items) => {
-              if (!items || !items.length) return '';
-              const idx = items[0].dataIndex;
-              return `${ymList[idx]} (${idx < 12 ? 'Actual' : 'Projected'})`;
-            },
-            label: (c) => {
-              if (!c.raw) return null;
-              return hideMoney ? ` ${c.dataset.label}: ••••` : ` ${c.dataset.label}: ${Fin.currency(c.raw, false, baseCurr)}`;
-            },
-            footer: (items) => {
-              const tot = items.reduce((s, it) => s + Number(it.raw || 0), 0);
-              return hideMoney ? '' : `Month Total: ${Fin.currency(tot, false, baseCurr)}`;
-            }
+          enabled: false,
+          external: (context) => {
+            const items = context?.tooltip?.dataPoints;
+            if (!items || !items.length) return;
+            const idx = items[0].dataIndex;
+            context.chart._selectedIndex = idx;
+            renderDivMonthDetail(idx);
           }
         }
       }
     }
   });
+  const initDivIdx = projTotal > 0 ? projPeakIdx : actualPeakIdx;
+  charts.projectedDivCalendar._selectedIndex = initDivIdx;
+  renderDivMonthDetail(initDivIdx);
 }
 window.renderProjectedDividendCalendarChart = renderProjectedDividendCalendarChart;
 
@@ -2834,7 +3028,13 @@ function renderScorecardStackedChart(scorecardData) {
     charts.scorecardStacked.data.datasets[1].data = realizedData;
     charts.scorecardStacked.data.datasets[2].data = dividendsData;
     charts.scorecardStacked.data.datasets[3].data = netTotalData;
+    charts.scorecardStacked._fullPeriods = fullPeriods;
     charts.scorecardStacked.update('none');
+    if (typeof charts.scorecardStacked._renderDetail === 'function') {
+      const lastI = Math.max(0, fullPeriods.length - 1);
+      charts.scorecardStacked._selectedIndex = Math.min(charts.scorecardStacked._selectedIndex ?? lastI, lastI);
+      charts.scorecardStacked._renderDetail(charts.scorecardStacked._selectedIndex);
+    }
     return;
   }
   if (charts.scorecardStacked) charts.scorecardStacked.destroy();
@@ -2927,22 +3127,52 @@ function renderScorecardStackedChart(scorecardData) {
           labels: { boxWidth: 11, color: isDark ? '#94a3b8' : '#475569', font: { size: 10.5 } }
         },
         tooltip: {
-          callbacks: {
-            title: (items) => {
-              if (!items || !items.length) return '';
-              return fullPeriods[items[0].dataIndex] || items[0].label;
-            },
-            label: (c) => {
-              const v = Number(c.raw || 0);
-              if (hideMoney) return ` ${c.dataset.label}: ••••`;
-              return ` ${c.dataset.label}: ${Fin.currency(v, true, baseCurr)}`;
-            }
+          enabled: false,
+          external: (context) => {
+            const items = context?.tooltip?.dataPoints;
+            if (!items || !items.length) return;
+            const idx = items[0].dataIndex;
+            const ch = context.chart;
+            ch._selectedIndex = idx;
+            if (typeof ch._renderDetail === 'function') ch._renderDetail(idx);
           }
+        }
+      },
+      onClick: (evt, activeEls, ch) => {
+        if (activeEls && activeEls.length > 0) {
+          const idx = activeEls[0].index;
+          ch._selectedIndex = idx;
+          if (typeof ch._renderDetail === 'function') ch._renderDetail(idx);
+          ch.draw();
         }
       }
     }
   });
+  const renderScorecardDetail = (idx) => {
+    const ch = charts.scorecardStacked;
+    if (!ch) return;
+    const fp = ch._fullPeriods || fullPeriods;
+    if (!fp.length) return;
+    const i = Math.max(0, Math.min(fp.length - 1, idx));
+    const hide = Fin.isPrivacyMode();
+    const uVal = Number(ch.data.datasets[0]?.data?.[i] || 0);
+    const rVal = Number(ch.data.datasets[1]?.data?.[i] || 0);
+    const dVal = Number(ch.data.datasets[2]?.data?.[i] || 0);
+    const nVal = Number(ch.data.datasets[3]?.data?.[i] || 0);
+    const rows = [
+      { label: 'Net Total', value: hide ? '••••••' : Fin.currency(nVal, true, baseCurr), color: '#f59e0b', valueClass: nVal >= 0 ? 'text-emerald-500' : 'text-rose-500' },
+      { label: 'Unrealized', value: hide ? '••••••' : Fin.currency(uVal, true, baseCurr), color: '#8b5cf6', valueClass: uVal >= 0 ? 'text-emerald-500' : 'text-rose-500' },
+      { label: 'Realized', value: hide ? '••••••' : Fin.currency(rVal, true, baseCurr), color: '#10b981', valueClass: rVal >= 0 ? 'text-emerald-500' : 'text-rose-500' },
+      { label: 'Dividends', value: hide ? '••••••' : '+' + Fin.currency(dVal, false, baseCurr), color: '#06b6d4', valueClass: 'text-cyan-500' }
+    ];
+    renderDockedChartDetail('scorecard-chart-detail', fp[i], rows);
+  };
   charts.scorecardStacked._renderSig = sig;
+  charts.scorecardStacked._fullPeriods = fullPeriods;
+  charts.scorecardStacked._drawSelectionMarkers = true;
+  charts.scorecardStacked._renderDetail = renderScorecardDetail;
+  charts.scorecardStacked._selectedIndex = fullPeriods.length - 1;
+  renderScorecardDetail(fullPeriods.length - 1);
 }
 window.renderScorecardStackedChart = renderScorecardStackedChart;
 
@@ -3244,12 +3474,48 @@ function renderMultiTickerCompareChart() {
           labels: { boxWidth: 10, color: isDark ? '#cbd5e1' : '#334155', font: { size: 11 } }
         },
         tooltip: {
-          callbacks: {
-            label: (c) => ` ${c.dataset.label}: ${Fin.percent(c.raw, true)}`
+          enabled: false,
+          external: (context) => {
+            const items = context?.tooltip?.dataPoints;
+            if (!items || !items.length) return;
+            const idx = items[0].dataIndex;
+            const ch = context.chart;
+            ch._selectedIndex = idx;
+            if (typeof ch._renderDetail === 'function') ch._renderDetail(idx);
           }
+        }
+      },
+      onClick: (evt, activeEls, ch) => {
+        if (activeEls && activeEls.length > 0) {
+          const idx = activeEls[0].index;
+          ch._selectedIndex = idx;
+          if (typeof ch._renderDetail === 'function') ch._renderDetail(idx);
+          ch.draw();
         }
       }
     }
   });
+  const renderMultiCompareDetail = (idx) => {
+    const ch = charts.multiCompare;
+    if (!ch) return;
+    const curLabels = ch.data.labels || [];
+    if (!curLabels.length) return;
+    const i = Math.max(0, Math.min(curLabels.length - 1, idx));
+    const rows = (ch.data.datasets || []).map(ds => {
+      const v = ds.data?.[i];
+      if (v === null || v === undefined || !Number.isFinite(Number(v))) return null;
+      return {
+        label: ds.label,
+        value: Fin.percent(v, true),
+        color: ds.borderColor,
+        valueClass: Number(v) >= 0 ? 'text-emerald-500' : 'text-rose-500'
+      };
+    }).filter(Boolean).sort((a, b) => parseFloat(b.value) - parseFloat(a.value));
+    renderDockedChartDetail('multi-compare-detail', curLabels[i], rows);
+  };
+  charts.multiCompare._drawSelectionMarkers = true;
+  charts.multiCompare._renderDetail = renderMultiCompareDetail;
+  charts.multiCompare._selectedIndex = labels.length - 1;
+  renderMultiCompareDetail(labels.length - 1);
 }
 window.renderMultiTickerCompareChart = renderMultiTickerCompareChart;

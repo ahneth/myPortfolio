@@ -1,4 +1,4 @@
-const CACHE_NAME = "myportfolio-cache-v3.14.1-20261202_2210";
+const CACHE_NAME = "myportfolio-cache-v3.15.0-20261203_0755";
 const FETCH_TIMEOUT_MS = 2500;
 const APP_SHELL = [
   "./",
