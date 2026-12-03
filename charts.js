@@ -106,6 +106,7 @@ function attachTimeAxisZoomPan(chart, opts = {}) {
   const PER_POINT_KEYS = [
     'backgroundColor',
     'borderColor',
+    'borderWidth',
     'pointBackgroundColor',
     'pointBorderColor',
     'pointRadius',
@@ -1897,27 +1898,55 @@ function renderInlineStockChart(tabType) {
     });
   }
 
-  // Overlay 2: High-Visibility Log-Linear Regression Trend Channel (+1σ / -1σ)
-  if (state?.settings?.chartShowRegChannel !== false && closeData.length >= 6) {
-    const nPts = closeData.length;
-    const xs = closeData.map((_, i) => i);
-    const ys = closeData.map(p => Math.log(Math.max(0.0001, p)));
-    const xm = xs.reduce((a, b) => a + b, 0) / nPts;
-    const ym = ys.reduce((a, b) => a + b, 0) / nPts;
+  // Overlay 2: High-Visibility Log-Linear Regression Trend Channel (+1σ / -1σ), recalculated for the active visible viewport
+  const computeLogRegBounds = (closes, loIdx, hiIdx) => {
+    const len = closes.length;
+    const upper = new Array(len).fill(null);
+    const lower = new Array(len).fill(null);
+    const start = Math.max(0, Math.min(len - 1, loIdx));
+    const end = Math.max(start, Math.min(len - 1, hiIdx));
+    const m = end - start + 1;
+    if (m < 3) return { upper, lower };
+    let sumX = 0, sumY = 0;
+    const ys = new Array(m);
+    for (let k = 0; k < m; k++) {
+      const y = Math.log(Math.max(0.0001, Number(closes[start + k] || 0)));
+      ys[k] = y;
+      sumX += k;
+      sumY += y;
+    }
+    const xm = sumX / m;
+    const ym = sumY / m;
     let cov = 0, vx = 0;
-    for (let i = 0; i < nPts; i++) {
-      cov += (xs[i] - xm) * (ys[i] - ym);
-      vx += (xs[i] - xm) ** 2;
+    for (let k = 0; k < m; k++) {
+      cov += (k - xm) * (ys[k] - ym);
+      vx += (k - xm) ** 2;
     }
     const slope = vx > 0 ? cov / vx : 0;
     const intercept = ym - slope * xm;
-    const residuals = ys.map((y, i) => y - (intercept + slope * i));
-    const stdRes = Math.sqrt(residuals.reduce((s, r) => s + r * r, 0) / nPts);
+    let sumSqRes = 0;
+    for (let k = 0; k < m; k++) {
+      const r = ys[k] - (intercept + slope * k);
+      sumSqRes += r * r;
+    }
+    const stdRes = Math.sqrt(sumSqRes / m);
+    for (let k = 0; k < m; k++) {
+      const fit = intercept + slope * k;
+      upper[start + k] = Fin.round(Math.exp(fit + stdRes), 3);
+      lower[start + k] = Fin.round(Math.exp(fit - stdRes), 3);
+    }
+    return { upper, lower };
+  };
 
-    const regUpper = xs.map(i => Fin.round(Math.exp(intercept + slope * i + stdRes), 3));
-    const regLower = xs.map(i => Fin.round(Math.exp(intercept + slope * i - stdRes), 3));
+  let regUpperDsIdx = -1;
+  let regLowerDsIdx = -1;
+  if (state?.settings?.chartShowRegChannel !== false && closeData.length >= 3) {
+    const initDefMin = Math.max(0, closeData.length - 12);
+    const initDefMax = Math.max(0, closeData.length - 1);
+    const { upper: regUpper, lower: regLower } = computeLogRegBounds(closeData, initDefMin, initDefMax);
     const regColor = isDark ? '#c084fc' : '#9333ea';
 
+    regUpperDsIdx = datasets.length;
     datasets.push({
       label: 'Reg Upper (+1σ)',
       data: regUpper,
@@ -1929,6 +1958,7 @@ function renderInlineStockChart(tabType) {
       order: 3,
       _legendStyle: 'dashed'
     });
+    regLowerDsIdx = datasets.length;
     datasets.push({
       label: 'Reg Lower (-1σ)',
       data: regLower,
@@ -2341,6 +2371,7 @@ function renderInlineStockChart(tabType) {
       if (ds._tradeMeta) targetDs._tradeMeta = ds._tradeMeta;
       if (ds._divByMonth) targetDs._divByMonth = ds._divByMonth;
     });
+    existingChart._closeData = closeData;
     existingChart._renderMonthInspector = renderHoveredMonthInspector;
     if (typeof existingChart._syncFullData === 'function') {
       existingChart._syncFullData(labels, datasets);
@@ -2433,12 +2464,21 @@ function renderInlineStockChart(tabType) {
   });
   chartInstance._renderSig = renderSig;
   chartInstance._mountedTicker = ticker;
+  chartInstance._closeData = closeData;
   chartInstance._renderMonthInspector = renderHoveredMonthInspector;
   charts[chartKey] = chartInstance;
   renderHoveredMonthInspector(labels.length - 1);
   attachTimeAxisZoomPan(chartInstance, {
     defaultMin: Math.max(0, labels.length - 12),
-    defaultMax: Math.max(0, labels.length - 1)
+    defaultMax: Math.max(0, labels.length - 1),
+    onViewportChange: (lo, hi, fullDs) => {
+      if (regUpperDsIdx >= 0 && regLowerDsIdx >= 0 && fullDs?.[regUpperDsIdx] && fullDs?.[regLowerDsIdx]) {
+        const activeCloses = chartInstance._closeData || closeData;
+        const { upper, lower } = computeLogRegBounds(activeCloses, lo, hi);
+        fullDs[regUpperDsIdx].data = upper;
+        fullDs[regLowerDsIdx].data = lower;
+      }
+    }
   });
 
   // Render external HTML legend below the chart in a tidy multi-column grid
@@ -3229,23 +3269,43 @@ function renderProjectedDividendCalendarChart() {
   const hideMoney = Fin.isPrivacyMode();
   const active = (portfolio?.activeHoldings || []).filter(h => h.shares > 0.0001);
 
-  // Build 24 consecutive calendar months:
-  //   0..11  = Past 12 completed months (Actual Lookback)
-  //   12..23 = Current month + next 11 months (Projected Forward 12M)
+  // Build full historical actual dividend timeline + next 12 projected months:
+  //   0 .. splitIdx - 1       = All historical completed months (Actual Lookback, at least 12M)
+  //   splitIdx .. totalM - 1  = Current month + next 11 months (Projected Forward 12M)
   const now = new Date();
+  const curMonthDate = new Date(now.getFullYear(), now.getMonth(), 1);
+  const defaultLookbackStart = new Date(now.getFullYear(), now.getMonth() - 12, 1);
+  let earliestStart = defaultLookbackStart;
+
+  (state?.dividends || []).forEach(div => {
+    const amtNative = Number(div.totalAmount ?? div.amount ?? 0);
+    if (!Number.isFinite(amtNative) || amtNative <= 0) return;
+    const rawDate = String(div.payDate || div.exDate || div.date || '');
+    const mMatch = rawDate.match(/^(\d{4})-(\d{2})/);
+    if (!mMatch) return;
+    const yr = parseInt(mMatch[1], 10);
+    const mo = parseInt(mMatch[2], 10) - 1;
+    if (yr < 2000 || mo < 0 || mo > 11) return;
+    const dt = new Date(yr, mo, 1);
+    if (dt < earliestStart) earliestStart = dt;
+  });
+
+  const endProjDate = new Date(now.getFullYear(), now.getMonth() + 11, 1);
   const ymList = [];
-  for (let offset = -12; offset < 12; offset++) {
-    const d = new Date(now.getFullYear(), now.getMonth() + offset, 1);
+  const curMonthStr = `${curMonthDate.getFullYear()}-${String(curMonthDate.getMonth() + 1).padStart(2, '0')}`;
+  for (let d = new Date(earliestStart.getFullYear(), earliestStart.getMonth(), 1); d <= endProjDate; d = new Date(d.getFullYear(), d.getMonth() + 1, 1)) {
     ymList.push(`${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`);
   }
+  const totalMonths = ymList.length;
+  const splitIdx = Math.max(12, ymList.indexOf(curMonthStr));
   const ymIndexMap = {};
   ymList.forEach((ym, i) => { ymIndexMap[ym] = i; });
-  const compactLabels = ymList.map(ym => ym.slice(2)); // e.g. '25-12' .. '27-11'
+  const compactLabels = ymList.map(ym => ym.slice(2)); // e.g. '23-06' .. '27-11'
 
-  // 1. Aggregate ACTUAL logged dividend payouts for Past 12M (indices 0..11)
+  // 1. Aggregate ACTUAL logged dividend payouts across all historical months (indices 0 .. splitIdx - 1)
   const allTickerSeries = {};
   const ensureTickerArr = (sym) => {
-    if (!allTickerSeries[sym]) allTickerSeries[sym] = new Array(24).fill(0);
+    if (!allTickerSeries[sym]) allTickerSeries[sym] = new Array(totalMonths).fill(0);
     return allTickerSeries[sym];
   };
 
@@ -3255,7 +3315,7 @@ function renderProjectedDividendCalendarChart() {
     const rawDate = String(div.payDate || div.exDate || div.date || '');
     const ym = rawDate.slice(0, 7);
     const idx = ymIndexMap[ym];
-    if (idx === undefined || idx < 0 || idx >= 12) return;
+    if (idx === undefined || idx < 0 || idx >= splitIdx) return;
     const amtNative = Number(div.totalAmount ?? div.amount ?? 0);
     if (!Number.isFinite(amtNative) || amtNative <= 0) return;
     const curr = div.currency || state?.prices?.[sym]?.currency || state?.fundamentals?.[sym]?.currency || MarketAPI.getStaticProfile(sym).currency || baseCurr;
@@ -3320,7 +3380,7 @@ function renderProjectedDividendCalendarChart() {
     const totalProjForTicker = calMonthProj.reduce((a, b) => a + b, 0);
     if (totalProjForTicker > 0.01) {
       const arr = ensureTickerArr(h.ticker);
-      for (let i = 12; i < 24; i++) {
+      for (let i = splitIdx; i < totalMonths; i++) {
         const calM = Number(ymList[i].slice(5, 7)) - 1;
         arr[i] = Fin.round(arr[i] + calMonthProj[calM], 2);
       }
@@ -3350,28 +3410,30 @@ function renderProjectedDividendCalendarChart() {
     return sumB - sumA;
   });
 
-  const monthlyTotals = new Array(24).fill(0);
+  const monthlyTotals = new Array(totalMonths).fill(0);
   visibleTickers.forEach(sym => {
     const arr = allTickerSeries[sym] || [];
-    for (let i = 0; i < 24; i++) {
+    for (let i = 0; i < totalMonths; i++) {
       monthlyTotals[i] = Fin.round(monthlyTotals[i] + (arr[i] || 0), 2);
     }
   });
 
-  // Separate Aggregated Stats: Past 12M Actual (0..11) vs Next 12M Projected (12..23)
-  let actualTotal = 0, actualPeakIdx = 0;
-  for (let i = 0; i < 12; i++) {
+  // Separate Aggregated KPI Stats: Past 12M Actual (splitIdx-12 .. splitIdx-1) vs Next 12M Projected (splitIdx .. totalMonths-1)
+  const actStartIdx = Math.max(0, splitIdx - 12);
+  let actualTotal = 0, actualPeakIdx = actStartIdx;
+  for (let i = actStartIdx; i < splitIdx; i++) {
     actualTotal = Fin.round(actualTotal + monthlyTotals[i], 2);
     if (monthlyTotals[i] > monthlyTotals[actualPeakIdx]) actualPeakIdx = i;
   }
-  const actualAvg = Fin.round(actualTotal / 12, 2);
+  const actualAvg = Fin.round(actualTotal / Math.max(1, splitIdx - actStartIdx), 2);
 
-  let projTotal = 0, projPeakIdx = 12;
-  for (let i = 12; i < 24; i++) {
+  let projTotal = 0, projPeakIdx = splitIdx;
+  for (let i = splitIdx; i < totalMonths; i++) {
     projTotal = Fin.round(projTotal + monthlyTotals[i], 2);
     if (monthlyTotals[i] > monthlyTotals[projPeakIdx]) projPeakIdx = i;
   }
-  const projAvg = Fin.round(projTotal / 12, 2);
+  const projAvg = Fin.round(projTotal / Math.max(1, totalMonths - splitIdx), 2);
+  const hasAnyActual = monthlyTotals.slice(0, splitIdx).some(v => v > 0);
 
   if (actAnnualBadge) actAnnualBadge.textContent = hideMoney ? 'Total: ••••' : `Total: ${Fin.currency(actualTotal, false, baseCurr)}`;
   if (actAvgBadge) actAvgBadge.textContent = hideMoney ? 'Avg/mo: ••••' : `Avg/mo: ${Fin.currency(actualAvg, false, baseCurr)}`;
@@ -3385,7 +3447,7 @@ function renderProjectedDividendCalendarChart() {
     ? `Peak: ${compactLabels[projPeakIdx]}${hideMoney ? '' : ' (' + Fin.currency(monthlyTotals[projPeakIdx], false, baseCurr) + ')'}`
     : 'Peak: —';
 
-  if (actualTotal <= 0 && projTotal <= 0) {
+  if (!hasAnyActual && projTotal <= 0) {
     if (charts.projectedDivCalendar) {
       charts.projectedDivCalendar.destroy();
       charts.projectedDivCalendar = null;
@@ -3408,14 +3470,14 @@ function renderProjectedDividendCalendarChart() {
   const datasets = (projectedDivMode === 'total')
     ? [
         {
-          label: hideMoney ? 'Actual (Past 12M)' : `Actual Past 12M (${baseCurr})`,
-          data: monthlyTotals.map((v, i) => (i < 12 ? v : null)),
+          label: hideMoney ? 'Actual (Historical)' : `Actual Historical (${baseCurr})`,
+          data: monthlyTotals.map((v, i) => (i < splitIdx ? v : null)),
           backgroundColor: '#10b981',
           borderRadius: 5
         },
         {
           label: hideMoney ? 'Projected (Next 12M)' : `Projected Next 12M (${baseCurr})`,
-          data: monthlyTotals.map((v, i) => (i >= 12 ? v : null)),
+          data: monthlyTotals.map((v, i) => (i >= splitIdx ? v : null)),
           backgroundColor: 'rgba(6, 182, 212, 0.48)',
           borderColor: '#06b6d4',
           borderWidth: 1.5,
@@ -3428,9 +3490,9 @@ function renderProjectedDividendCalendarChart() {
         return {
           label: sym,
           data: arr,
-          backgroundColor: arr.map((_, i) => (i < 12 ? hexToRgba(baseHex, 0.90) : hexToRgba(baseHex, 0.42))),
-          borderColor: arr.map((_, i) => (i < 12 ? baseHex : hexToRgba(baseHex, 0.85))),
-          borderWidth: arr.map((_, i) => (i < 12 ? 0 : 1.2)),
+          backgroundColor: arr.map((_, i) => (i < splitIdx ? hexToRgba(baseHex, 0.90) : hexToRgba(baseHex, 0.42))),
+          borderColor: arr.map((_, i) => (i < splitIdx ? baseHex : hexToRgba(baseHex, 0.85))),
+          borderWidth: arr.map((_, i) => (i < splitIdx ? 0 : 1.2)),
           borderRadius: 3
         };
       });
@@ -3443,14 +3505,14 @@ function renderProjectedDividendCalendarChart() {
       const yScale = chart.scales?.y;
       if (!xScale || !yScale) return;
       const off = chart._viewOffset || 0;
-      const v11 = 11 - off;
-      const v12 = 12 - off;
+      const vPrev = (splitIdx - 1) - off;
+      const vNext = splitIdx - off;
       const visLen = chart.data?.labels?.length || 0;
-      if (v11 < 0 || v12 >= visLen) return;
-      const x11 = xScale.getPixelForValue(v11);
-      const x12 = xScale.getPixelForValue(v12);
-      if (!Number.isFinite(x11) || !Number.isFinite(x12)) return;
-      const midX = (x11 + x12) / 2;
+      if (vPrev < 0 || vNext >= visLen) return;
+      const xPrev = xScale.getPixelForValue(vPrev);
+      const xNext = xScale.getPixelForValue(vNext);
+      if (!Number.isFinite(xPrev) || !Number.isFinite(xNext)) return;
+      const midX = (xPrev + xNext) / 2;
       const c = chart.ctx;
       c.save();
       c.beginPath();
@@ -3464,7 +3526,7 @@ function renderProjectedDividendCalendarChart() {
       c.font = 'bold 9.5px ui-monospace, SFMono-Regular, monospace';
       c.fillStyle = isDark ? '#34d399' : '#059669';
       c.textAlign = 'right';
-      c.fillText('ACTUAL 12M', midX - 6, yScale.top + 11);
+      c.fillText('ACTUAL', midX - 6, yScale.top + 11);
       c.fillStyle = isDark ? '#22d3ee' : '#0891b2';
       c.textAlign = 'left';
       c.fillText('PROJECTED 12M', midX + 6, yScale.top + 11);
@@ -3481,8 +3543,8 @@ function renderProjectedDividendCalendarChart() {
   const renderDivMonthDetail = (idx) => {
     const detailEl = document.getElementById('div-calendar-detail');
     if (!detailEl) return;
-    const i = Math.max(0, Math.min(23, Number(idx)));
-    const isActual = i < 12;
+    const i = Math.max(0, Math.min(totalMonths - 1, Number(idx)));
+    const isActual = i < splitIdx;
     const monthStr = ymList[i];
     const totalAmt = monthlyTotals[i] || 0;
     const tagCls = isActual
@@ -3578,10 +3640,16 @@ function renderProjectedDividendCalendarChart() {
       }
     }
   });
+  const divDefMin = Math.max(0, splitIdx - 12);
+  const divDefMax = Math.max(0, totalMonths - 1);
   const initDivIdx = projTotal > 0 ? projPeakIdx : actualPeakIdx;
   charts.projectedDivCalendar._selectedIndex = initDivIdx;
   renderDivMonthDetail(initDivIdx);
-  attachTimeAxisZoomPan(charts.projectedDivCalendar);
+  attachTimeAxisZoomPan(charts.projectedDivCalendar, {
+    defaultMin: divDefMin,
+    defaultMax: divDefMax,
+    resetLabel: 'Reset 24M'
+  });
 }
 window.renderProjectedDividendCalendarChart = renderProjectedDividendCalendarChart;
 
