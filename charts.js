@@ -94,7 +94,7 @@ function formatCompactYAxisPercent(v, showSign = true) {
   return `${(showSign && n > 0) ? '+' : ''}${n}%`;
 }
 // v3.16.0: Zero-Dependency Touch Pinch/Spread Zoom + Horizontal Swipe Pan (and Desktop Wheel/Drag) for all Time-Axis Charts
-function attachTimeAxisZoomPan(chart) {
+function attachTimeAxisZoomPan(chart, opts = {}) {
   if (!chart || !chart.canvas) return;
   const canvas = chart.canvas;
   if (typeof canvas.addEventListener !== 'function') return;
@@ -105,6 +105,11 @@ function attachTimeAxisZoomPan(chart) {
 
   const getTotalLen = () => (chart.data?.labels?.length || 0);
   const getMinSpan = (n) => Math.min(3, Math.max(1, n - 1));
+  const totalN = getTotalLen();
+  const defMin = (Number.isInteger(opts.defaultMin) && totalN > 0) ? Math.max(0, Math.min(totalN - 1, opts.defaultMin)) : 0;
+  const defMax = (Number.isInteger(opts.defaultMax) && totalN > 0) ? Math.max(defMin, Math.min(totalN - 1, opts.defaultMax)) : Math.max(0, totalN - 1);
+  const onViewportChange = typeof opts.onViewportChange === 'function' ? opts.onViewportChange : null;
+  const resetLabel = opts.resetLabel || ((defMin > 0 || defMax < totalN - 1) ? 'Reset 1Y' : 'Reset');
 
   const getRange = () => {
     const n = getTotalLen();
@@ -116,9 +121,9 @@ function attachTimeAxisZoomPan(chart) {
 
   const parentEl = canvas.parentElement;
   let resetBtn = parentEl ? parentEl.querySelector('.chart-zoom-reset-btn') : null;
-  const syncResetButton = (isZoomed) => {
+  const syncResetButton = (showReset) => {
     if (!parentEl) return;
-    if (!isZoomed) {
+    if (!showReset) {
       if (resetBtn) resetBtn.classList.add('hidden');
       return;
     }
@@ -126,19 +131,19 @@ function attachTimeAxisZoomPan(chart) {
       resetBtn = document.createElement('button');
       resetBtn.type = 'button';
       resetBtn.className = 'chart-zoom-reset-btn absolute top-2 right-2 z-20 px-2 py-0.5 rounded-md bg-slate-900/80 dark:bg-slate-800/90 text-white text-[10px] font-semibold border border-slate-600/60 shadow hover:bg-indigo-600 transition flex items-center gap-1';
-      resetBtn.innerHTML = '<i class="fa-solid fa-magnifying-glass-minus text-[9px]"></i> Reset';
       resetBtn.addEventListener('click', (e) => {
         e.stopPropagation();
         resetZoom();
       });
       parentEl.appendChild(resetBtn);
     }
+    resetBtn.innerHTML = `<i class="fa-solid fa-rotate-left text-[9px]"></i> ${resetLabel}`;
     resetBtn.classList.remove('hidden');
   };
 
-  const applyRange = (newMin, newMax) => {
+  const applyRange = (newMin, newMax, silent = false) => {
     const n = getTotalLen();
-    if (n <= 2 || !chart.options?.scales?.x) return;
+    if (n <= 1 || !chart.options?.scales?.x) return;
     const minSpan = getMinSpan(n);
     let lo = Math.round(newMin);
     let hi = Math.round(newMax);
@@ -171,23 +176,16 @@ function attachTimeAxisZoomPan(chart) {
       }
     }
 
-    syncResetButton(!isFull);
-    chart.update('none');
+    if (onViewportChange) {
+      try { onViewportChange(lo, hi); } catch (_) {}
+    }
+    const isAtDefault = (lo === defMin && hi === defMax);
+    syncResetButton(!isAtDefault);
+    if (!silent) chart.update('none');
   };
 
   const resetZoom = () => {
-    if (!chart.options?.scales?.x) return;
-    chart.options.scales.x.min = undefined;
-    chart.options.scales.x.max = undefined;
-    if (chart.options?.scales?.yVol) {
-      const volDs = (chart.data?.datasets || []).find(d => d._isVolume);
-      if (volDs && Array.isArray(volDs.data)) {
-        const maxV = volDs.data.reduce((m, v) => (Number(v) > m ? Number(v) : m), 0);
-        if (maxV > 0) chart.options.scales.yVol.max = maxV * 4.8;
-      }
-    }
-    syncResetButton(false);
-    chart.update('none');
+    applyRange(defMin, defMax, false);
   };
 
   let mode = null;
@@ -220,7 +218,7 @@ function attachTimeAxisZoomPan(chart) {
       e.preventDefault();
     } else if (e.touches.length === 1) {
       const nowTs = Date.now();
-      if (nowTs - lastTapTs < 300 && (min > 0 || max < n - 1)) {
+      if (nowTs - lastTapTs < 300 && (min !== defMin || max !== defMax)) {
         lastTapTs = 0;
         resetZoom();
         return;
@@ -327,8 +325,8 @@ function attachTimeAxisZoomPan(chart) {
 
   const onMouseUp = () => { mousePanning = false; };
   const onDblClick = () => {
-    const { min, max, n } = getRange();
-    if (min > 0 || max < n - 1) resetZoom();
+    const { min, max } = getRange();
+    if (min !== defMin || max !== defMax) resetZoom();
   };
 
   canvas.addEventListener('touchstart', onTouchStart, { passive: false });
@@ -341,7 +339,14 @@ function attachTimeAxisZoomPan(chart) {
   window.addEventListener('mouseup', onMouseUp);
   canvas.addEventListener('dblclick', onDblClick);
 
-  syncResetButton(false);
+  if (totalN > 1 && (defMin > 0 || defMax < totalN - 1)) {
+    applyRange(defMin, defMax, false);
+  } else {
+    if (onViewportChange && totalN > 0) {
+      try { onViewportChange(0, totalN - 1); } catch (_) {}
+    }
+    syncResetButton(false);
+  }
 
   canvas._cleanupTimeZoomPan = () => {
     canvas.removeEventListener('touchstart', onTouchStart);
@@ -840,7 +845,7 @@ function renderMonthlyHistoryChart() {
   const isDark = document.documentElement.classList.contains('dark');
   const isMobile = DeviceDetector.profile.effectiveMode === 'mobile';
 
-  const seriesData = computeMonthlyPortfolioSeries(historyRangeMonths, true);
+  const seriesData = computeMonthlyPortfolioSeries(180, true);
   if (!seriesData || seriesData.labels.length === 0 || (portfolio.activeHoldings.length === 0 && state.transactions.length === 0)) {
     if (charts.monthlyHistory) {
       charts.monthlyHistory.destroy();
@@ -868,8 +873,26 @@ function renderMonthlyHistoryChart() {
     accumReturnPctSeries
   } = seriesData;
   try { renderDashboardRiskStrip(seriesData); } catch (_) {}
-  const startPortfolioRetPct = accumReturnPctSeries.length > 0 ? Number(accumReturnPctSeries[0] || 0) : 0;
-  const benchSeries = computeBenchmarkReturnSeries(portfolioBenchmarkTicker, labels, startPortfolioRetPct);
+  const mhDefaultMin = Math.max(0, labels.length - 12);
+  const mhDefaultMax = Math.max(0, labels.length - 1);
+  const baseFullBench = (portfolioBenchmarkTicker && portfolioBenchmarkTicker !== 'NONE')
+    ? computeBenchmarkReturnSeries(portfolioBenchmarkTicker, labels, 0)
+    : null;
+  const computeAlignedBench = (loIdx) => {
+    if (!baseFullBench || !labels.length) return null;
+    const i = Math.max(0, Math.min(labels.length - 1, loIdx || 0));
+    const startPct = Number(accumReturnPctSeries[i] || 0);
+    let anchor = baseFullBench[i];
+    if (anchor === null || anchor === undefined) {
+      for (let k = i; k < baseFullBench.length; k++) {
+        if (baseFullBench[k] !== null && baseFullBench[k] !== undefined) { anchor = baseFullBench[k]; break; }
+      }
+    }
+    if (anchor === null || anchor === undefined) return baseFullBench;
+    const offset = startPct - anchor;
+    return baseFullBench.map(v => (v !== null && v !== undefined ? Fin.round(v + offset, 2) : null));
+  };
+  const benchSeries = computeAlignedBench(mhDefaultMin);
 
   const latestBalance = balanceSeries[balanceSeries.length - 1] || 0;
   const latestReturnDollar = accumReturnDollarSeries[accumReturnDollarSeries.length - 1] || 0;
@@ -1010,7 +1033,16 @@ function renderMonthlyHistoryChart() {
     charts.monthlyHistory._renderDetail = renderMhPrivDetail;
     charts.monthlyHistory._selectedIndex = labels.length - 1;
     renderMhPrivDetail(labels.length - 1);
-    attachTimeAxisZoomPan(charts.monthlyHistory);
+    attachTimeAxisZoomPan(charts.monthlyHistory, {
+      defaultMin: mhDefaultMin,
+      defaultMax: mhDefaultMax,
+      onViewportChange: (lo) => {
+        if (baseFullBench && charts.monthlyHistory?.data?.datasets?.[1]) {
+          const aligned = computeAlignedBench(lo);
+          if (aligned) charts.monthlyHistory.data.datasets[1].data = aligned;
+        }
+      }
+    });
     return;
   }
 
@@ -1170,7 +1202,16 @@ function renderMonthlyHistoryChart() {
     charts.monthlyHistory._renderDetail = renderMhReturnDetail;
     charts.monthlyHistory._selectedIndex = labels.length - 1;
     renderMhReturnDetail(labels.length - 1);
-    attachTimeAxisZoomPan(charts.monthlyHistory);
+    attachTimeAxisZoomPan(charts.monthlyHistory, {
+      defaultMin: mhDefaultMin,
+      defaultMax: mhDefaultMax,
+      onViewportChange: (lo) => {
+        if (baseFullBench && charts.monthlyHistory?.data?.datasets?.[2]) {
+          const aligned = computeAlignedBench(lo);
+          if (aligned) charts.monthlyHistory.data.datasets[2].data = aligned;
+        }
+      }
+    });
     return;
   }
 
@@ -1290,7 +1331,7 @@ function renderMonthlyHistoryChart() {
   charts.monthlyHistory._renderDetail = renderMhBalDetail;
   charts.monthlyHistory._selectedIndex = labels.length - 1;
   renderMhBalDetail(labels.length - 1);
-  attachTimeAxisZoomPan(charts.monthlyHistory);
+  attachTimeAxisZoomPan(charts.monthlyHistory, { defaultMin: mhDefaultMin, defaultMax: mhDefaultMax });
 }
 
 /**
@@ -1398,7 +1439,7 @@ function renderInlineStockChart(tabType) {
   }
   if (emptyEl) emptyEl.classList.add('hidden');
 
-  const sliced = series.slice(-rangeMonths);
+  const sliced = series.slice();
   const labels = sliced.map(r => r.month);
   // Always use unadjusted rawClose so Monthly Close is on the exact same price scale as Monthly High, Monthly Low, and Avg Cost
   const closeData = sliced.map(r => {
@@ -2195,7 +2236,10 @@ function renderInlineStockChart(tabType) {
   chartInstance._renderMonthInspector = renderHoveredMonthInspector;
   charts[chartKey] = chartInstance;
   renderHoveredMonthInspector(labels.length - 1);
-  attachTimeAxisZoomPan(chartInstance);
+  attachTimeAxisZoomPan(chartInstance, {
+    defaultMin: Math.max(0, labels.length - 12),
+    defaultMax: Math.max(0, labels.length - 1)
+  });
 
   // Render external HTML legend below the chart in a tidy multi-column grid
   if (legendEl) {
@@ -2675,8 +2719,7 @@ function renderTradesBalanceCashflowChart() {
   cardEl.classList.remove('hidden');
 
   const baseCurr = portfolio?.baseCurrency || state?.settings?.currency || 'HKD';
-  const rangeMonths = typeof tradesCashflowRangeMonths === 'number' ? tradesCashflowRangeMonths : 120;
-  const seriesData = computeMonthlyPortfolioSeries(rangeMonths, true);
+  const seriesData = computeMonthlyPortfolioSeries(180, true);
 
   if (!seriesData || seriesData.labels.length === 0 || (portfolio.activeHoldings.length === 0 && state.transactions.length === 0)) {
     if (charts.tradesBalanceCashflow) {
@@ -2944,7 +2987,10 @@ function renderTradesBalanceCashflowChart() {
   charts.tradesBalanceCashflow._renderDetail = renderTradesCashflowDetail;
   charts.tradesBalanceCashflow._selectedIndex = labels.length - 1;
   renderTradesCashflowDetail(labels.length - 1);
-  attachTimeAxisZoomPan(charts.tradesBalanceCashflow);
+  attachTimeAxisZoomPan(charts.tradesBalanceCashflow, {
+    defaultMin: Math.max(0, labels.length - 12),
+    defaultMax: Math.max(0, labels.length - 1)
+  });
 }
 
 window.renderTradesBalanceCashflowChart = renderTradesBalanceCashflowChart;
@@ -3509,7 +3555,11 @@ function renderScorecardStackedChart(scorecardData) {
   charts.scorecardStacked._renderDetail = renderScorecardDetail;
   charts.scorecardStacked._selectedIndex = fullPeriods.length - 1;
   renderScorecardDetail(fullPeriods.length - 1);
-  attachTimeAxisZoomPan(charts.scorecardStacked);
+  const scDefSpan = dataObj.mode === 'monthly' ? 12 : (dataObj.mode === 'quarterly' ? 4 : fullPeriods.length);
+  attachTimeAxisZoomPan(charts.scorecardStacked, {
+    defaultMin: Math.max(0, fullPeriods.length - scDefSpan),
+    defaultMax: Math.max(0, fullPeriods.length - 1)
+  });
 }
 window.renderScorecardStackedChart = renderScorecardStackedChart;
 
@@ -3725,7 +3775,9 @@ function renderMultiTickerCompareChart() {
   });
 
   const allMonths = Array.from(monthSet).sort();
-  const labels = allMonths.slice(-multiCompareMonths);
+  const labels = allMonths.slice();
+  const mcDefMin = Math.max(0, labels.length - 12);
+  const mcDefMax = Math.max(0, labels.length - 1);
   if (syms.length === 0 || labels.length < 2) {
     if (charts.multiCompare) { charts.multiCompare.destroy(); charts.multiCompare = null; }
     if (emptyEl) emptyEl.classList.remove('hidden');
@@ -3746,19 +3798,26 @@ function renderMultiTickerCompareChart() {
       if (sortedM[i] <= labels[0]) lastKnown = map[sortedM[i]];
       else break;
     }
-    let baseP = null;
-    const series = labels.map(m => {
+    const rawSeries = labels.map(m => {
       if (map[m] > 0) lastKnown = map[m];
-      if (baseP === null && lastKnown > 0) baseP = lastKnown;
-      if (baseP > 0 && lastKnown > 0) return Fin.round(((lastKnown - baseP) / baseP) * 100, 2);
-      return null;
+      return lastKnown > 0 ? lastKnown : null;
     });
+    const rebaseAt = (startIdx) => {
+      let bP = null;
+      for (let k = Math.max(0, startIdx); k < rawSeries.length; k++) {
+        if (rawSeries[k] > 0) { bP = rawSeries[k]; break; }
+      }
+      if (!bP) return rawSeries.map(() => null);
+      return rawSeries.map(v => (v > 0 ? Fin.round(((v - bP) / bP) * 100, 2) : null));
+    };
+    const series = rebaseAt(mcDefMin);
     const endVal = series.slice().reverse().find(v => v !== null);
     if (endVal !== undefined) perfSummary.push({ sym, pct: endVal });
 
     return {
       label: sym,
       data: series,
+      _rebaseAt: rebaseAt,
       borderColor: palette[idx % palette.length],
       borderWidth: 1.75,
       fill: false,
@@ -3855,6 +3914,14 @@ function renderMultiTickerCompareChart() {
   charts.multiCompare._renderDetail = renderMultiCompareDetail;
   charts.multiCompare._selectedIndex = labels.length - 1;
   renderMultiCompareDetail(labels.length - 1);
-  attachTimeAxisZoomPan(charts.multiCompare);
+  attachTimeAxisZoomPan(charts.multiCompare, {
+    defaultMin: mcDefMin,
+    defaultMax: mcDefMax,
+    onViewportChange: (lo) => {
+      (charts.multiCompare?.data?.datasets || []).forEach(ds => {
+        if (typeof ds._rebaseAt === 'function') ds.data = ds._rebaseAt(lo);
+      });
+    }
+  });
 }
 window.renderMultiTickerCompareChart = renderMultiTickerCompareChart;
