@@ -3540,25 +3540,25 @@ table.preset-targets-active td:not(.sticky-col-mobile):not(.col-always):not(.col
  */
 
 var APP_VERSION_MANIFEST = {
-  appVersion: '3.15.0',
-  buildId: '20261203_0755',
-  releaseDate: '2026-12-03 07:55 HKT',
-  driveFolder: '/myPortfolio/20261203_0755/',
+  appVersion: '3.15.1',
+  buildId: '20261203_0825',
+  releaseDate: '2026-12-03 08:25 HKT',
+  driveFolder: '/myPortfolio/20261203_0825/',
   modules: {
-    'version.js':   { version: '3.15.0', updated: '20261203_0755', role: 'Version manifest, module registry & v3.15.0 changelog history' },
+    'version.js':   { version: '3.15.1', updated: '20261203_0825', role: 'Version manifest, module registry & v3.15.1 changelog history' },
     'logger.js':    { version: '2.4.0', updated: '20261018_2345', role: 'Centralized telemetry, health checks & diagnostic log store' },
     'utils.js':     { version: '3.1.0', updated: '20261031_1650', role: 'Nominal & Real (Inflation-Adjusted) XIRR solver, Multi-Currency FX & GBp scaling, formatters' },
     'api.js':       { version: '3.7.4', updated: '20261128_1250', role: '1D Intraday Chart Quote Engine (meta.chartPreviousClose) + Unified Cloudflare Worker (quotes, 15Y history, dividends & news)' },
     'portfolio.js': { version: '3.14.0', updated: '20261202_2155', role: 'Cumulative Buy Cost Basis for Total Return %, Volatility-Adaptive Sell Target & Live Dividend Persistence' },
-    'charts.js':    { version: '3.15.0', updated: '20261203_0755', role: 'Zero-Bounce In-Place chart.update("none") Engine, Dual-Axis Trades Cashflow Chart, SMA & 12M Reg Channel Overlays' },
+    'charts.js':    { version: '3.15.1', updated: '20261203_0825', role: 'Zero-Bounce In-Place chart.update("none") Engine, Dual-Axis Trades Cashflow Chart, SMA & 12M Reg Channel Overlays' },
     'app.js':       { version: '3.14.1', updated: '20261202_2210', role: 'Cumulative Buy Cost Basis Total Return % across Holdings, Sector Subtotals, Portfolio Total & Dashboard KPI' },
     'styles.css':   { version: '3.6.0', updated: '20261125_1720', role: 'Responsive dark/light glassmorphic styles, signal pills & trend channel badges' },
-    'index.html':   { version: '3.15.0', updated: '20261203_0755', role: 'Self-contained single-file production bundle powered 100% by Cloudflare Worker (zero GitHub JSON files)' }
+    'index.html':   { version: '3.15.1', updated: '20261203_0825', role: 'Self-contained single-file production bundle powered 100% by Cloudflare Worker (zero GitHub JSON files)' }
   },
   changelog: [
     {
       version: '3.6.0',
-      buildId: '20261203_0755',
+      buildId: '20261203_0825',
       date: '2026-11-25',
       title: 'Quant Risk Analytics, Action Radar, Benchmark Overlay, 12M Dividend Calendar & Holdings Presets',
       highlights: [
@@ -3572,7 +3572,7 @@ var APP_VERSION_MANIFEST = {
 
     {
       version: '3.6.0',
-      buildId: '20261203_0755',
+      buildId: '20261203_0825',
       date: '2026-11-24 12:20 HKT',
       summary: 'Fixed Total Return % (and Privacy Mode Realized P&L %) denominator across individual holdings, sector subtotals, Portfolio Total row, and Dashboard KPI to use Cumulative Buy Cost Basis (Active Cost + Sold Cost) instead of remaining active cost alone.',
       changes: [
@@ -10213,6 +10213,28 @@ function renderDockedChartDetail(elId, badgeText, rows, extraRightHtml = '') {
   if (extraRightHtml) parts.push(extraRightHtml);
   el.innerHTML = parts.join('');
 }
+// v3.15.1: Shared compact integer Y-axis formatters (no decimals, K for thousands, currency shown once below bottom tick)
+function formatCompactYAxisCurrency(v, index, ticks, currency, showSign = false, hideMoney = false) {
+  const isBottom = Array.isArray(ticks) && ticks.length > 0
+    && (ticks[0].value <= ticks[ticks.length - 1].value ? index === 0 : index === ticks.length - 1);
+  const currTag = currency ? String(currency) : '';
+  if (hideMoney) {
+    return (isBottom && currTag) ? ['••••', currTag] : '••••';
+  }
+  const num = Number(v || 0);
+  const abs = Math.abs(num);
+  const sign = num < 0 ? '-' : (showSign && num > 0 ? '+' : '');
+  const label = abs >= 1000
+    ? `${sign}${Math.round(abs / 1000).toLocaleString()}K`
+    : `${sign}${Math.round(abs).toLocaleString()}`;
+  return (isBottom && currTag) ? [label, currTag] : label;
+}
+
+function formatCompactYAxisPercent(v, showSign = true) {
+  const n = Math.round(Number(v || 0));
+  return `${(showSign && n > 0) ? '+' : ''}${n}%`;
+}
+
 if (typeof Chart !== 'undefined' && !Chart.registry?.plugins?.get('hudCrosshair')) {
   Chart.register(hudCrosshairPlugin);
 }
@@ -10814,7 +10836,8 @@ function renderMonthlyHistoryChart() {
             ticks: {
               color: isDark ? '#94a3b8' : '#64748b',
               font: { size: isMobile ? 9 : 10 },
-              callback: (v) => (v >= 0 ? '+' : '') + Number(v).toFixed(1) + '%'
+              precision: 0,
+              callback: (v) => formatCompactYAxisPercent(v, true)
             }
           }
         },
@@ -10928,7 +10951,8 @@ function renderMonthlyHistoryChart() {
             ticks: {
               color: isDark ? '#94a3b8' : '#64748b',
               font: { size: isMobile ? 9 : 10 },
-              callback: (v) => Fin.currency(v, true, baseCurr)
+              precision: 0,
+              callback: (v, i, ticks) => formatCompactYAxisCurrency(v, i, ticks, baseCurr, true, false)
             }
           },
           y1: {
@@ -10937,7 +10961,8 @@ function renderMonthlyHistoryChart() {
             ticks: {
               color: '#6366f1',
               font: { size: isMobile ? 9 : 10 },
-              callback: (v) => (v >= 0 ? '+' : '') + v.toFixed(1) + '%'
+              precision: 0,
+              callback: (v) => formatCompactYAxisPercent(v, true)
             }
           }
         },
@@ -11053,7 +11078,8 @@ function renderMonthlyHistoryChart() {
           ticks: {
             color: isDark ? '#94a3b8' : '#64748b',
             font: { size: isMobile ? 9 : 10 },
-            callback: (v) => Fin.currency(v, false, baseCurr)
+            precision: 0,
+            callback: (v, i, ticks) => formatCompactYAxisCurrency(v, i, ticks, baseCurr, false, false)
           }
         }
       },
@@ -11962,7 +11988,8 @@ function renderInlineStockChart(tabType) {
           ticks: {
             color: isDark ? '#94a3b8' : '#64748b',
             font: { size: isMobile ? 9 : 10 },
-            callback: (v) => Fin.currency(v, false, currency)
+            precision: 0,
+            callback: (v, i, ticks) => formatCompactYAxisCurrency(v, i, ticks, currency, false, false)
           }
         },
         yVol: {
@@ -12352,7 +12379,8 @@ function renderDividendsChart() {
           ticks: {
             color: isDark ? '#94a3b8' : '#64748b',
             font: { size: 10 },
-            callback: (v) => hideMoney ? '••••' : Fin.currency(v, false, baseCurr)
+            precision: 0,
+            callback: (v, i, ticks) => formatCompactYAxisCurrency(v, i, ticks, baseCurr, false, hideMoney)
           }
         }
       },
@@ -12432,7 +12460,8 @@ function renderPnlBreakdownChart() {
           ticks: {
             color: isDark ? '#94a3b8' : '#64748b',
             font: { size: 10 },
-            callback: (v) => hideMoney ? Fin.percent(v, true) : Fin.currency(v, true, baseCurr)
+            precision: 0,
+            callback: (v, i, ticks) => hideMoney ? formatCompactYAxisPercent(v, true) : formatCompactYAxisCurrency(v, i, ticks, baseCurr, true, false)
           }
         }
       },
@@ -12673,7 +12702,8 @@ function renderTradesBalanceCashflowChart() {
           ticks: {
             color: isDark ? '#93c5fd' : '#2563eb',
             font: { size: isMobile ? 9 : 10 },
-            callback: (v) => Fin.currency(v, false, baseCurr)
+            precision: 0,
+            callback: (v, i, ticks) => formatCompactYAxisCurrency(v, i, ticks, baseCurr, false, false)
           }
         },
         yBalance: {
@@ -12690,7 +12720,8 @@ function renderTradesBalanceCashflowChart() {
           ticks: {
             color: isDark ? '#6ee7b7' : '#059669',
             font: { size: isMobile ? 9 : 10 },
-            callback: (v) => Fin.currency(v, false, baseCurr)
+            precision: 0,
+            callback: (v, i, ticks) => formatCompactYAxisCurrency(v, i, ticks, baseCurr, false, false)
           }
         }
       },
@@ -13095,7 +13126,8 @@ function renderProjectedDividendCalendarChart() {
           ticks: {
             color: isDark ? '#94a3b8' : '#64748b',
             font: { size: 10 },
-            callback: (v) => hideMoney ? '••••' : Fin.currency(v, false, baseCurr)
+            precision: 0,
+            callback: (v, i, ticks) => formatCompactYAxisCurrency(v, i, ticks, baseCurr, false, hideMoney)
           }
         }
       },
@@ -13258,7 +13290,8 @@ function renderScorecardStackedChart(scorecardData) {
           ticks: {
             color: isDark ? '#94a3b8' : '#64748b',
             font: { size: 10 },
-            callback: (v) => hideMoney ? '••••' : Fin.currency(v, false, baseCurr)
+            precision: 0,
+            callback: (v, i, ticks) => formatCompactYAxisCurrency(v, i, ticks, baseCurr, false, hideMoney)
           }
         }
       },
@@ -13605,7 +13638,8 @@ function renderMultiTickerCompareChart() {
           ticks: {
             color: isDark ? '#94a3b8' : '#64748b',
             font: { size: 10 },
-            callback: (v) => (v >= 0 ? '+' : '') + Number(v).toFixed(0) + '%'
+            precision: 0,
+            callback: (v) => formatCompactYAxisPercent(v, true)
           }
         }
       },

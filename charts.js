@@ -72,6 +72,28 @@ function renderDockedChartDetail(elId, badgeText, rows, extraRightHtml = '') {
   if (extraRightHtml) parts.push(extraRightHtml);
   el.innerHTML = parts.join('');
 }
+// v3.15.1: Shared compact integer Y-axis formatters (no decimals, K for thousands, currency shown once below bottom tick)
+function formatCompactYAxisCurrency(v, index, ticks, currency, showSign = false, hideMoney = false) {
+  const isBottom = Array.isArray(ticks) && ticks.length > 0
+    && (ticks[0].value <= ticks[ticks.length - 1].value ? index === 0 : index === ticks.length - 1);
+  const currTag = currency ? String(currency) : '';
+  if (hideMoney) {
+    return (isBottom && currTag) ? ['••••', currTag] : '••••';
+  }
+  const num = Number(v || 0);
+  const abs = Math.abs(num);
+  const sign = num < 0 ? '-' : (showSign && num > 0 ? '+' : '');
+  const label = abs >= 1000
+    ? `${sign}${Math.round(abs / 1000).toLocaleString()}K`
+    : `${sign}${Math.round(abs).toLocaleString()}`;
+  return (isBottom && currTag) ? [label, currTag] : label;
+}
+
+function formatCompactYAxisPercent(v, showSign = true) {
+  const n = Math.round(Number(v || 0));
+  return `${(showSign && n > 0) ? '+' : ''}${n}%`;
+}
+
 if (typeof Chart !== 'undefined' && !Chart.registry?.plugins?.get('hudCrosshair')) {
   Chart.register(hudCrosshairPlugin);
 }
@@ -673,7 +695,8 @@ function renderMonthlyHistoryChart() {
             ticks: {
               color: isDark ? '#94a3b8' : '#64748b',
               font: { size: isMobile ? 9 : 10 },
-              callback: (v) => (v >= 0 ? '+' : '') + Number(v).toFixed(1) + '%'
+              precision: 0,
+              callback: (v) => formatCompactYAxisPercent(v, true)
             }
           }
         },
@@ -787,7 +810,8 @@ function renderMonthlyHistoryChart() {
             ticks: {
               color: isDark ? '#94a3b8' : '#64748b',
               font: { size: isMobile ? 9 : 10 },
-              callback: (v) => Fin.currency(v, true, baseCurr)
+              precision: 0,
+              callback: (v, i, ticks) => formatCompactYAxisCurrency(v, i, ticks, baseCurr, true, false)
             }
           },
           y1: {
@@ -796,7 +820,8 @@ function renderMonthlyHistoryChart() {
             ticks: {
               color: '#6366f1',
               font: { size: isMobile ? 9 : 10 },
-              callback: (v) => (v >= 0 ? '+' : '') + v.toFixed(1) + '%'
+              precision: 0,
+              callback: (v) => formatCompactYAxisPercent(v, true)
             }
           }
         },
@@ -912,7 +937,8 @@ function renderMonthlyHistoryChart() {
           ticks: {
             color: isDark ? '#94a3b8' : '#64748b',
             font: { size: isMobile ? 9 : 10 },
-            callback: (v) => Fin.currency(v, false, baseCurr)
+            precision: 0,
+            callback: (v, i, ticks) => formatCompactYAxisCurrency(v, i, ticks, baseCurr, false, false)
           }
         }
       },
@@ -1821,7 +1847,8 @@ function renderInlineStockChart(tabType) {
           ticks: {
             color: isDark ? '#94a3b8' : '#64748b',
             font: { size: isMobile ? 9 : 10 },
-            callback: (v) => Fin.currency(v, false, currency)
+            precision: 0,
+            callback: (v, i, ticks) => formatCompactYAxisCurrency(v, i, ticks, currency, false, false)
           }
         },
         yVol: {
@@ -2211,7 +2238,8 @@ function renderDividendsChart() {
           ticks: {
             color: isDark ? '#94a3b8' : '#64748b',
             font: { size: 10 },
-            callback: (v) => hideMoney ? '••••' : Fin.currency(v, false, baseCurr)
+            precision: 0,
+            callback: (v, i, ticks) => formatCompactYAxisCurrency(v, i, ticks, baseCurr, false, hideMoney)
           }
         }
       },
@@ -2291,7 +2319,8 @@ function renderPnlBreakdownChart() {
           ticks: {
             color: isDark ? '#94a3b8' : '#64748b',
             font: { size: 10 },
-            callback: (v) => hideMoney ? Fin.percent(v, true) : Fin.currency(v, true, baseCurr)
+            precision: 0,
+            callback: (v, i, ticks) => hideMoney ? formatCompactYAxisPercent(v, true) : formatCompactYAxisCurrency(v, i, ticks, baseCurr, true, false)
           }
         }
       },
@@ -2532,7 +2561,8 @@ function renderTradesBalanceCashflowChart() {
           ticks: {
             color: isDark ? '#93c5fd' : '#2563eb',
             font: { size: isMobile ? 9 : 10 },
-            callback: (v) => Fin.currency(v, false, baseCurr)
+            precision: 0,
+            callback: (v, i, ticks) => formatCompactYAxisCurrency(v, i, ticks, baseCurr, false, false)
           }
         },
         yBalance: {
@@ -2549,7 +2579,8 @@ function renderTradesBalanceCashflowChart() {
           ticks: {
             color: isDark ? '#6ee7b7' : '#059669',
             font: { size: isMobile ? 9 : 10 },
-            callback: (v) => Fin.currency(v, false, baseCurr)
+            precision: 0,
+            callback: (v, i, ticks) => formatCompactYAxisCurrency(v, i, ticks, baseCurr, false, false)
           }
         }
       },
@@ -2954,7 +2985,8 @@ function renderProjectedDividendCalendarChart() {
           ticks: {
             color: isDark ? '#94a3b8' : '#64748b',
             font: { size: 10 },
-            callback: (v) => hideMoney ? '••••' : Fin.currency(v, false, baseCurr)
+            precision: 0,
+            callback: (v, i, ticks) => formatCompactYAxisCurrency(v, i, ticks, baseCurr, false, hideMoney)
           }
         }
       },
@@ -3117,7 +3149,8 @@ function renderScorecardStackedChart(scorecardData) {
           ticks: {
             color: isDark ? '#94a3b8' : '#64748b',
             font: { size: 10 },
-            callback: (v) => hideMoney ? '••••' : Fin.currency(v, false, baseCurr)
+            precision: 0,
+            callback: (v, i, ticks) => formatCompactYAxisCurrency(v, i, ticks, baseCurr, false, hideMoney)
           }
         }
       },
@@ -3464,7 +3497,8 @@ function renderMultiTickerCompareChart() {
           ticks: {
             color: isDark ? '#94a3b8' : '#64748b',
             font: { size: 10 },
-            callback: (v) => (v >= 0 ? '+' : '') + Number(v).toFixed(0) + '%'
+            precision: 0,
+            callback: (v) => formatCompactYAxisPercent(v, true)
           }
         }
       },
