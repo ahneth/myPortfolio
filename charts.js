@@ -73,7 +73,7 @@ function renderDockedChartDetail(elId, badgeText, rows, extraRightHtml = '') {
   el.innerHTML = parts.join('');
 }
 // v3.15.1: Shared compact integer Y-axis formatters (no decimals, K for thousands, currency shown once below bottom tick)
-function formatCompactYAxisCurrency(v, index, ticks, currency, showSign = false, hideMoney = false) {
+function formatCompactYAxisCurrency(v, index, ticks, currency, showSign = false, hideMoney = false, useK = true) {
   const isBottom = Array.isArray(ticks) && ticks.length > 0
     && (ticks[0].value <= ticks[ticks.length - 1].value ? index === 0 : index === ticks.length - 1);
   const currTag = currency ? String(currency) : '';
@@ -83,7 +83,7 @@ function formatCompactYAxisCurrency(v, index, ticks, currency, showSign = false,
   const num = Number(v || 0);
   const abs = Math.abs(num);
   const sign = num < 0 ? '-' : (showSign && num > 0 ? '+' : '');
-  const label = abs >= 1000
+  const label = (useK && abs >= 1000)
     ? `${sign}${Math.round(abs / 1000).toLocaleString()}K`
     : `${sign}${Math.round(abs).toLocaleString()}`;
   return (isBottom && currTag) ? [label, currTag] : label;
@@ -1848,7 +1848,7 @@ function renderInlineStockChart(tabType) {
             color: isDark ? '#94a3b8' : '#64748b',
             font: { size: isMobile ? 9 : 10 },
             precision: 0,
-            callback: (v, i, ticks) => formatCompactYAxisCurrency(v, i, ticks, currency, false, false)
+            callback: (v, i, ticks) => formatCompactYAxisCurrency(v, i, ticks, currency, false, false, false)
           }
         },
         yVol: {
