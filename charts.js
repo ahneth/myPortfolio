@@ -253,6 +253,9 @@ function attachTimeAxisZoomPan(chart, opts = {}) {
       try { onViewportChange(lo, hi, fullDatasets); } catch (_) {}
     }
 
+    // Stop any pending Chart.js animations before slicing so stale pre-slice coordinates never overwrite visible points
+    if (chart.options) chart.options.animation = false;
+    if (typeof chart.stop === 'function') chart.stop();
     // True data-slice viewport: keep CategoryScale min/max undefined so Chart.js 4 never desyncs ticks & points
     if (chart.options?.scales?.x) {
       chart.options.scales.x.min = undefined;
@@ -1149,6 +1152,7 @@ function renderMonthlyHistoryChart() {
       options: {
         responsive: true,
         maintainAspectRatio: false,
+      animation: false,
         interaction: { mode: 'index', intersect: false },
         scales: {
           x: {
@@ -1314,6 +1318,7 @@ function renderMonthlyHistoryChart() {
       options: {
         responsive: true,
         maintainAspectRatio: false,
+      animation: false,
         interaction: { mode: 'index', intersect: false },
         scales: {
           x: {
@@ -1456,6 +1461,7 @@ function renderMonthlyHistoryChart() {
     options: {
       responsive: true,
       maintainAspectRatio: false,
+      animation: false,
       interaction: { mode: 'index', intersect: false },
       scales: {
         x: {
@@ -2361,6 +2367,7 @@ function renderInlineStockChart(tabType) {
     options: {
       responsive: true,
       maintainAspectRatio: false,
+      animation: false,
       interaction: { mode: 'index', intersect: false },
       onClick: (evt, activeElements, chart) => {
         if (activeElements && activeElements.length > 0) {
@@ -2769,6 +2776,7 @@ function renderDividendsChart() {
     options: {
       responsive: true,
       maintainAspectRatio: false,
+      animation: false,
       scales: {
         x: { grid: { display: false }, ticks: { color: isDark ? '#94a3b8' : '#64748b', font: { size: 10 } } },
         y: {
@@ -2850,6 +2858,7 @@ function renderPnlBreakdownChart() {
     options: {
       responsive: true,
       maintainAspectRatio: false,
+      animation: false,
       scales: {
         x: { grid: { display: false }, ticks: { color: isDark ? '#94a3b8' : '#64748b', font: { size: 10 } } },
         y: {
@@ -3085,6 +3094,7 @@ function renderTradesBalanceCashflowChart() {
     options: {
       responsive: true,
       maintainAspectRatio: false,
+      animation: false,
       interaction: { mode: 'index', intersect: false },
       scales: {
         x: {
@@ -3516,6 +3526,7 @@ function renderProjectedDividendCalendarChart() {
     options: {
       responsive: true,
       maintainAspectRatio: false,
+      animation: false,
       interaction: { mode: 'index', intersect: false },
       onClick: (evt, activeEls, ch) => {
         if (activeEls && activeEls.length > 0) {
@@ -3697,6 +3708,7 @@ function renderScorecardStackedChart(scorecardData) {
     options: {
       responsive: true,
       maintainAspectRatio: false,
+      animation: false,
       interaction: { mode: 'index', intersect: false },
       scales: {
         x: {
@@ -4072,6 +4084,7 @@ function renderMultiTickerCompareChart() {
     options: {
       responsive: true,
       maintainAspectRatio: false,
+      animation: false,
       interaction: { mode: 'index', intersect: false },
       scales: {
         x: {
