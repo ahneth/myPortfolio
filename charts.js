@@ -110,6 +110,11 @@ function attachTimeAxisZoomPan(chart, opts = {}) {
   const defMax = (Number.isInteger(opts.defaultMax) && totalN > 0) ? Math.max(defMin, Math.min(totalN - 1, opts.defaultMax)) : Math.max(0, totalN - 1);
   const onViewportChange = typeof opts.onViewportChange === 'function' ? opts.onViewportChange : null;
   const resetLabel = opts.resetLabel || ((defMin > 0 || defMax < totalN - 1) ? 'Reset 1Y' : 'Reset');
+  const stateKey = opts.stateKey || canvas.id || '';
+  if (typeof window !== 'undefined' && !window._chartZoomState) {
+    window._chartZoomState = {};
+  }
+  const zoomStore = (typeof window !== 'undefined' && stateKey) ? window._chartZoomState : null;
 
   const getRange = () => {
     const n = getTotalLen();
@@ -182,7 +187,7 @@ function attachTimeAxisZoomPan(chart, opts = {}) {
     }
   };
 
-  const applyRange = (newMin, newMax, silent = false) => {
+  const applyRange = (newMin, newMax, silent = false, persist = true) => {
     const n = getTotalLen();
     if (n <= 1 || !chart.options?.scales?.x) return;
     const minSpan = getMinSpan(n);
@@ -221,12 +226,26 @@ function attachTimeAxisZoomPan(chart, opts = {}) {
       try { onViewportChange(lo, hi); } catch (_) {}
     }
     const isAtDefault = (lo === defMin && hi === defMax);
+    if (persist && zoomStore) {
+      if (isAtDefault) {
+        delete zoomStore[stateKey];
+      } else {
+        const lbls = chart.data?.labels || [];
+        zoomStore[stateKey] = {
+          span: Math.max(1, hi - lo),
+          pinnedToRight: (hi >= n - 1),
+          startLabel: lbls[lo] !== undefined ? String(lbls[lo]) : null,
+          endLabel: lbls[hi] !== undefined ? String(lbls[hi]) : null
+        };
+      }
+    }
     syncResetButton(!isAtDefault);
     if (!silent) chart.update('none');
   };
 
   const resetZoom = () => {
-    applyRange(defMin, defMax, false);
+    if (zoomStore) delete zoomStore[stateKey];
+    applyRange(defMin, defMax, false, false);
   };
 
   let mode = null;
@@ -380,8 +399,42 @@ function attachTimeAxisZoomPan(chart, opts = {}) {
   window.addEventListener('mouseup', onMouseUp);
   canvas.addEventListener('dblclick', onDblClick);
 
-  if (totalN > 1 && (defMin > 0 || defMax < totalN - 1)) {
-    applyRange(defMin, defMax, false);
+  let initMin = defMin;
+  let initMax = defMax;
+  let restoredFromState = false;
+
+  if (zoomStore && zoomStore[stateKey] && totalN > 1) {
+    const saved = zoomStore[stateKey];
+    const lbls = (chart.data?.labels || []).map(l => String(l));
+    const minSpan = getMinSpan(totalN);
+    if (saved.pinnedToRight) {
+      initMax = totalN - 1;
+      initMin = Math.max(0, initMax - Math.max(minSpan, saved.span || 11));
+      restoredFromState = true;
+    } else if (saved.startLabel && saved.endLabel && lbls.length > 0) {
+      let loIdx = lbls.findIndex(l => l >= saved.startLabel);
+      let hiIdx = -1;
+      for (let i = lbls.length - 1; i >= 0; i--) {
+        if (lbls[i] <= saved.endLabel) { hiIdx = i; break; }
+      }
+      if (loIdx < 0) loIdx = 0;
+      if (hiIdx < 0) hiIdx = totalN - 1;
+      if (hiIdx - loIdx < minSpan) {
+        hiIdx = Math.min(totalN - 1, loIdx + Math.max(minSpan, saved.span || 11));
+        loIdx = Math.max(0, hiIdx - Math.max(minSpan, saved.span || 11));
+      }
+      initMin = loIdx;
+      initMax = hiIdx;
+      restoredFromState = true;
+    } else if (Number.isInteger(saved.span)) {
+      initMax = totalN - 1;
+      initMin = Math.max(0, initMax - Math.max(minSpan, saved.span));
+      restoredFromState = true;
+    }
+  }
+
+  if (totalN > 1 && (restoredFromState || defMin > 0 || defMax < totalN - 1)) {
+    applyRange(initMin, initMax, false, false);
   } else {
     if (onViewportChange && totalN > 0) {
       try { onViewportChange(0, totalN - 1); } catch (_) {}
@@ -402,6 +455,11 @@ function attachTimeAxisZoomPan(chart, opts = {}) {
   };
   chart._applyZoomRange = applyRange;
   chart._resetZoom = resetZoom;
+  chart._getZoomRange = getRange;
+  chart._reapplyZoom = () => {
+    const { min, max } = getRange();
+    applyRange(min, max, true, false);
+  };
 }
 window.attachTimeAxisZoomPan = attachTimeAxisZoomPan;
 
@@ -965,7 +1023,10 @@ function renderMonthlyHistoryChart() {
       existingChart.data.datasets[0].borderColor = lineColor;
       existingChart.data.datasets[0].backgroundColor = fillColor;
       existingChart.data.datasets[0].pointBackgroundColor = lineColor;
-      if (benchSeries && existingChart.data.datasets[1]) existingChart.data.datasets[1].data = benchSeries;
+      if (benchSeries && existingChart.data.datasets[1]) {
+        const curLo = typeof existingChart._getZoomRange === 'function' ? existingChart._getZoomRange().min : mhDefaultMin;
+        existingChart.data.datasets[1].data = computeAlignedBench(curLo) || benchSeries;
+      }
       existingChart.update('none');
       if (typeof existingChart._renderDetail === 'function') {
         const lastI = Math.max(0, labels.length - 1);
@@ -1112,7 +1173,10 @@ function renderMonthlyHistoryChart() {
       existingChart.data.datasets[0].backgroundColor = fillColor;
       existingChart.data.datasets[0].pointBackgroundColor = lineColor;
       existingChart.data.datasets[1].data = accumReturnPctSeries;
-      if (benchSeries && existingChart.data.datasets[2]) existingChart.data.datasets[2].data = benchSeries;
+      if (benchSeries && existingChart.data.datasets[2]) {
+        const curLo = typeof existingChart._getZoomRange === 'function' ? existingChart._getZoomRange().min : mhDefaultMin;
+        existingChart.data.datasets[2].data = computeAlignedBench(curLo) || benchSeries;
+      }
       existingChart.update('none');
       return;
     }
@@ -2196,8 +2260,10 @@ function renderInlineStockChart(tabType) {
       existingChart.options.scales.yVol.max = maxVol * 4.8;
     }
     existingChart._renderMonthInspector = renderHoveredMonthInspector;
+    if (typeof existingChart._reapplyZoom === 'function') existingChart._reapplyZoom();
     existingChart.update('none');
-    renderHoveredMonthInspector(labels.length - 1);
+    const selIdx = Number.isInteger(existingChart._selectedIndex) ? Math.min(existingChart._selectedIndex, labels.length - 1) : (labels.length - 1);
+    renderHoveredMonthInspector(selIdx);
     return;
   }
 
@@ -3598,6 +3664,7 @@ function renderScorecardStackedChart(scorecardData) {
   renderScorecardDetail(fullPeriods.length - 1);
   const scDefSpan = dataObj.mode === 'monthly' ? 12 : (dataObj.mode === 'quarterly' ? 4 : fullPeriods.length);
   attachTimeAxisZoomPan(charts.scorecardStacked, {
+    stateKey: `chart-scorecard-stacked:${dataObj.mode}`,
     defaultMin: Math.max(0, fullPeriods.length - scDefSpan),
     defaultMax: Math.max(0, fullPeriods.length - 1)
   });
