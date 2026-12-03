@@ -120,25 +120,66 @@ function attachTimeAxisZoomPan(chart, opts = {}) {
   };
 
   const parentEl = canvas.parentElement;
-  let resetBtn = parentEl ? parentEl.querySelector('.chart-zoom-reset-btn') : null;
-  const syncResetButton = (showReset) => {
-    if (!parentEl) return;
-    if (!showReset) {
-      if (resetBtn) resetBtn.classList.add('hidden');
-      return;
-    }
-    if (!resetBtn) {
-      resetBtn = document.createElement('button');
-      resetBtn.type = 'button';
-      resetBtn.className = 'chart-zoom-reset-btn absolute top-2 right-2 z-20 px-2 py-0.5 rounded-md bg-slate-900/80 dark:bg-slate-800/90 text-white text-[10px] font-semibold border border-slate-600/60 shadow hover:bg-indigo-600 transition flex items-center gap-1';
-      resetBtn.addEventListener('click', (e) => {
-        e.stopPropagation();
-        resetZoom();
-      });
-      parentEl.appendChild(resetBtn);
-    }
+  // Remove any legacy standalone reset button or prior zoom toolbar before creating fresh handlers bound to this chart
+  if (parentEl) {
+    parentEl.querySelectorAll('.chart-zoom-reset-btn, .chart-zoom-controls').forEach(el => el.remove());
+  }
+  let ctrlBar = null;
+  let zoomOutBtn = null;
+  let zoomInBtn = null;
+  let resetBtn = null;
+
+  const zoomByFactor = (factor) => {
+    const { min, max, n } = getRange();
+    if (n <= 2) return;
+    const minSpan = getMinSpan(n);
+    const origSpan = Math.max(1, max - min);
+    const newSpan = Math.max(minSpan, Math.min(n - 1, origSpan * factor));
+    // Anchor around the right edge (latest data) when at latest edge, otherwise around viewport midpoint
+    const ratio = (max >= n - 1) ? 1.0 : 0.5;
+    const anchor = min + origSpan * ratio;
+    applyRange(anchor - newSpan * ratio, anchor + newSpan * (1 - ratio), false);
+  };
+
+  if (parentEl && totalN > 4) {
+    ctrlBar = document.createElement('div');
+    ctrlBar.className = 'chart-zoom-controls absolute top-1.5 right-1.5 z-20 flex items-center gap-1 bg-slate-900/70 dark:bg-slate-900/80 backdrop-blur-sm p-0.5 rounded-lg border border-slate-600/50 shadow';
+
+    zoomOutBtn = document.createElement('button');
+    zoomOutBtn.type = 'button';
+    zoomOutBtn.title = 'Zoom Out (show wider time range)';
+    zoomOutBtn.className = 'w-5 h-5 rounded flex items-center justify-center text-white/90 hover:bg-indigo-600 text-[10px] font-bold transition disabled:opacity-35 disabled:pointer-events-none';
+    zoomOutBtn.innerHTML = '<i class="fa-solid fa-minus"></i>';
+    zoomOutBtn.addEventListener('click', (e) => { e.stopPropagation(); zoomByFactor(1.4); });
+
+    zoomInBtn = document.createElement('button');
+    zoomInBtn.type = 'button';
+    zoomInBtn.title = 'Zoom In (narrower time range)';
+    zoomInBtn.className = 'w-5 h-5 rounded flex items-center justify-center text-white/90 hover:bg-indigo-600 text-[10px] font-bold transition disabled:opacity-35 disabled:pointer-events-none';
+    zoomInBtn.innerHTML = '<i class="fa-solid fa-plus"></i>';
+    zoomInBtn.addEventListener('click', (e) => { e.stopPropagation(); zoomByFactor(0.7); });
+
+    resetBtn = document.createElement('button');
+    resetBtn.type = 'button';
+    resetBtn.className = 'hidden px-1.5 h-5 rounded text-white text-[10px] font-semibold hover:bg-indigo-600 transition flex items-center gap-1';
     resetBtn.innerHTML = `<i class="fa-solid fa-rotate-left text-[9px]"></i> ${resetLabel}`;
-    resetBtn.classList.remove('hidden');
+    resetBtn.addEventListener('click', (e) => { e.stopPropagation(); resetZoom(); });
+
+    ctrlBar.appendChild(zoomOutBtn);
+    ctrlBar.appendChild(zoomInBtn);
+    ctrlBar.appendChild(resetBtn);
+    parentEl.appendChild(ctrlBar);
+  }
+
+  const syncResetButton = (showReset) => {
+    const { min, max, n } = getRange();
+    const minSpan = getMinSpan(n);
+    if (zoomOutBtn) zoomOutBtn.disabled = (min <= 0 && max >= n - 1);
+    if (zoomInBtn) zoomInBtn.disabled = ((max - min) <= minSpan);
+    if (resetBtn) {
+      if (showReset) resetBtn.classList.remove('hidden');
+      else resetBtn.classList.add('hidden');
+    }
   };
 
   const applyRange = (newMin, newMax, silent = false) => {

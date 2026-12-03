@@ -3501,25 +3501,25 @@ table.preset-targets-active td:not(.sticky-col-mobile):not(.col-always):not(.col
  */
 
 var APP_VERSION_MANIFEST = {
-  appVersion: '3.17.0',
-  buildId: '20261203_0855',
-  releaseDate: '2026-12-03 08:55 HKT',
-  driveFolder: '/myPortfolio/20261203_0855/',
+  appVersion: '3.17.1',
+  buildId: '20261203_0912',
+  releaseDate: '2026-12-03 09:12 HKT',
+  driveFolder: '/myPortfolio/20261203_0912/',
   modules: {
-    'version.js':   { version: '3.17.0', updated: '20261203_0855', role: 'Version manifest, module registry & v3.17.0 changelog history' },
+    'version.js':   { version: '3.17.1', updated: '20261203_0912', role: 'Version manifest, module registry & v3.17.1 changelog history' },
     'logger.js':    { version: '2.4.0', updated: '20261018_2345', role: 'Centralized telemetry, health checks & diagnostic log store' },
     'utils.js':     { version: '3.1.0', updated: '20261031_1650', role: 'Nominal & Real (Inflation-Adjusted) XIRR solver, Multi-Currency FX & GBp scaling, formatters' },
     'api.js':       { version: '3.7.4', updated: '20261128_1250', role: '1D Intraday Chart Quote Engine (meta.chartPreviousClose) + Unified Cloudflare Worker (quotes, 15Y history, dividends & news)' },
     'portfolio.js': { version: '3.14.0', updated: '20261202_2155', role: 'Cumulative Buy Cost Basis for Total Return %, Volatility-Adaptive Sell Target & Live Dividend Persistence' },
-    'charts.js':    { version: '3.17.0', updated: '20261203_0855', role: 'Zero-Bounce In-Place chart.update("none") Engine, Dual-Axis Trades Cashflow Chart, SMA & 12M Reg Channel Overlays' },
+    'charts.js':    { version: '3.17.1', updated: '20261203_0912', role: 'Zero-Bounce In-Place chart.update("none") Engine, Dual-Axis Trades Cashflow Chart, SMA & 12M Reg Channel Overlays' },
     'app.js':       { version: '3.14.1', updated: '20261202_2210', role: 'Cumulative Buy Cost Basis Total Return % across Holdings, Sector Subtotals, Portfolio Total & Dashboard KPI' },
     'styles.css':   { version: '3.6.0', updated: '20261125_1720', role: 'Responsive dark/light glassmorphic styles, signal pills & trend channel badges' },
-    'index.html':   { version: '3.17.0', updated: '20261203_0855', role: 'Self-contained single-file production bundle powered 100% by Cloudflare Worker (zero GitHub JSON files)' }
+    'index.html':   { version: '3.17.1', updated: '20261203_0912', role: 'Self-contained single-file production bundle powered 100% by Cloudflare Worker (zero GitHub JSON files)' }
   },
   changelog: [
     {
       version: '3.6.0',
-      buildId: '20261203_0855',
+      buildId: '20261203_0912',
       date: '2026-11-25',
       title: 'Quant Risk Analytics, Action Radar, Benchmark Overlay, 12M Dividend Calendar & Holdings Presets',
       highlights: [
@@ -3533,7 +3533,7 @@ var APP_VERSION_MANIFEST = {
 
     {
       version: '3.6.0',
-      buildId: '20261203_0855',
+      buildId: '20261203_0912',
       date: '2026-11-24 12:20 HKT',
       summary: 'Fixed Total Return % (and Privacy Mode Realized P&L %) denominator across individual holdings, sector subtotals, Portfolio Total row, and Dashboard KPI to use Cumulative Buy Cost Basis (Active Cost + Sold Cost) instead of remaining active cost alone.',
       changes: [
@@ -10222,25 +10222,66 @@ function attachTimeAxisZoomPan(chart, opts = {}) {
   };
 
   const parentEl = canvas.parentElement;
-  let resetBtn = parentEl ? parentEl.querySelector('.chart-zoom-reset-btn') : null;
-  const syncResetButton = (showReset) => {
-    if (!parentEl) return;
-    if (!showReset) {
-      if (resetBtn) resetBtn.classList.add('hidden');
-      return;
-    }
-    if (!resetBtn) {
-      resetBtn = document.createElement('button');
-      resetBtn.type = 'button';
-      resetBtn.className = 'chart-zoom-reset-btn absolute top-2 right-2 z-20 px-2 py-0.5 rounded-md bg-slate-900/80 dark:bg-slate-800/90 text-white text-[10px] font-semibold border border-slate-600/60 shadow hover:bg-indigo-600 transition flex items-center gap-1';
-      resetBtn.addEventListener('click', (e) => {
-        e.stopPropagation();
-        resetZoom();
-      });
-      parentEl.appendChild(resetBtn);
-    }
+  // Remove any legacy standalone reset button or prior zoom toolbar before creating fresh handlers bound to this chart
+  if (parentEl) {
+    parentEl.querySelectorAll('.chart-zoom-reset-btn, .chart-zoom-controls').forEach(el => el.remove());
+  }
+  let ctrlBar = null;
+  let zoomOutBtn = null;
+  let zoomInBtn = null;
+  let resetBtn = null;
+
+  const zoomByFactor = (factor) => {
+    const { min, max, n } = getRange();
+    if (n <= 2) return;
+    const minSpan = getMinSpan(n);
+    const origSpan = Math.max(1, max - min);
+    const newSpan = Math.max(minSpan, Math.min(n - 1, origSpan * factor));
+    // Anchor around the right edge (latest data) when at latest edge, otherwise around viewport midpoint
+    const ratio = (max >= n - 1) ? 1.0 : 0.5;
+    const anchor = min + origSpan * ratio;
+    applyRange(anchor - newSpan * ratio, anchor + newSpan * (1 - ratio), false);
+  };
+
+  if (parentEl && totalN > 4) {
+    ctrlBar = document.createElement('div');
+    ctrlBar.className = 'chart-zoom-controls absolute top-1.5 right-1.5 z-20 flex items-center gap-1 bg-slate-900/70 dark:bg-slate-900/80 backdrop-blur-sm p-0.5 rounded-lg border border-slate-600/50 shadow';
+
+    zoomOutBtn = document.createElement('button');
+    zoomOutBtn.type = 'button';
+    zoomOutBtn.title = 'Zoom Out (show wider time range)';
+    zoomOutBtn.className = 'w-5 h-5 rounded flex items-center justify-center text-white/90 hover:bg-indigo-600 text-[10px] font-bold transition disabled:opacity-35 disabled:pointer-events-none';
+    zoomOutBtn.innerHTML = '<i class="fa-solid fa-minus"></i>';
+    zoomOutBtn.addEventListener('click', (e) => { e.stopPropagation(); zoomByFactor(1.4); });
+
+    zoomInBtn = document.createElement('button');
+    zoomInBtn.type = 'button';
+    zoomInBtn.title = 'Zoom In (narrower time range)';
+    zoomInBtn.className = 'w-5 h-5 rounded flex items-center justify-center text-white/90 hover:bg-indigo-600 text-[10px] font-bold transition disabled:opacity-35 disabled:pointer-events-none';
+    zoomInBtn.innerHTML = '<i class="fa-solid fa-plus"></i>';
+    zoomInBtn.addEventListener('click', (e) => { e.stopPropagation(); zoomByFactor(0.7); });
+
+    resetBtn = document.createElement('button');
+    resetBtn.type = 'button';
+    resetBtn.className = 'hidden px-1.5 h-5 rounded text-white text-[10px] font-semibold hover:bg-indigo-600 transition flex items-center gap-1';
     resetBtn.innerHTML = `<i class="fa-solid fa-rotate-left text-[9px]"></i> ${resetLabel}`;
-    resetBtn.classList.remove('hidden');
+    resetBtn.addEventListener('click', (e) => { e.stopPropagation(); resetZoom(); });
+
+    ctrlBar.appendChild(zoomOutBtn);
+    ctrlBar.appendChild(zoomInBtn);
+    ctrlBar.appendChild(resetBtn);
+    parentEl.appendChild(ctrlBar);
+  }
+
+  const syncResetButton = (showReset) => {
+    const { min, max, n } = getRange();
+    const minSpan = getMinSpan(n);
+    if (zoomOutBtn) zoomOutBtn.disabled = (min <= 0 && max >= n - 1);
+    if (zoomInBtn) zoomInBtn.disabled = ((max - min) <= minSpan);
+    if (resetBtn) {
+      if (showReset) resetBtn.classList.remove('hidden');
+      else resetBtn.classList.add('hidden');
+    }
   };
 
   const applyRange = (newMin, newMax, silent = false) => {
