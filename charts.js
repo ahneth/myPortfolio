@@ -93,7 +93,7 @@ function formatCompactYAxisPercent(v, showSign = true) {
   const n = Math.round(Number(v || 0));
   return `${(showSign && n > 0) ? '+' : ''}${n}%`;
 }
-// v3.16.0: Zero-Dependency Touch Pinch/Spread Zoom + Horizontal Swipe Pan (and Desktop Wheel/Drag) for all Time-Axis Charts
+// v3.17.5: Zero-Dependency Touch Pinch/Spread Zoom + Horizontal Swipe Pan (and Desktop Wheel/Drag) using True Data-Slice Viewports
 function attachTimeAxisZoomPan(chart, opts = {}) {
   if (!chart || !chart.canvas) return;
   const canvas = chart.canvas;
@@ -103,7 +103,34 @@ function attachTimeAxisZoomPan(chart, opts = {}) {
     canvas._cleanupTimeZoomPan();
   }
 
-  const getTotalLen = () => (chart.data?.labels?.length || 0);
+  const PER_POINT_KEYS = [
+    'backgroundColor',
+    'borderColor',
+    'pointBackgroundColor',
+    'pointBorderColor',
+    'pointRadius',
+    'pointHoverRadius',
+    'pointStyle',
+    'pointBorderWidth'
+  ];
+
+  const snapshotDatasets = (dsList, fullLen) => (dsList || []).map(ds => {
+    const snap = {
+      data: Array.isArray(ds.data) ? ds.data.slice() : [],
+      arrProps: {}
+    };
+    PER_POINT_KEYS.forEach(k => {
+      if (Array.isArray(ds[k]) && ds[k].length === fullLen) {
+        snap.arrProps[k] = ds[k].slice();
+      }
+    });
+    return snap;
+  });
+
+  let fullLabels = Array.isArray(chart.data?.labels) ? chart.data.labels.slice() : [];
+  let fullDatasets = snapshotDatasets(chart.data?.datasets, fullLabels.length);
+
+  const getTotalLen = () => fullLabels.length;
   const getMinSpan = (n) => Math.min(3, Math.max(1, n - 1));
   const totalN = getTotalLen();
   const defMin = (Number.isInteger(opts.defaultMin) && totalN > 0) ? Math.max(0, Math.min(totalN - 1, opts.defaultMin)) : 0;
@@ -116,16 +143,22 @@ function attachTimeAxisZoomPan(chart, opts = {}) {
   }
   const zoomStore = (typeof window !== 'undefined' && stateKey) ? window._chartZoomState : null;
 
+  let curMin = 0;
+  let curMax = Math.max(0, totalN - 1);
+  chart._viewOffset = 0;
+  chart._viewEnd = curMax;
+  chart._fullLen = totalN;
+
   const getRange = () => {
     const n = getTotalLen();
-    const xOpts = chart.options?.scales?.x;
-    const curMin = (xOpts && Number.isInteger(xOpts.min)) ? xOpts.min : 0;
-    const curMax = (xOpts && Number.isInteger(xOpts.max)) ? xOpts.max : Math.max(0, n - 1);
-    return { min: Math.max(0, curMin), max: Math.min(Math.max(0, n - 1), curMax), n };
+    return {
+      min: Math.max(0, Math.min(Math.max(0, n - 1), curMin)),
+      max: Math.max(0, Math.min(Math.max(0, n - 1), curMax)),
+      n
+    };
   };
 
   const parentEl = canvas.parentElement;
-  // Remove any legacy standalone reset button or prior zoom toolbar before creating fresh handlers bound to this chart
   if (parentEl) {
     parentEl.querySelectorAll('.chart-zoom-reset-btn, .chart-zoom-controls').forEach(el => el.remove());
   }
@@ -140,10 +173,9 @@ function attachTimeAxisZoomPan(chart, opts = {}) {
     const minSpan = getMinSpan(n);
     const origSpan = Math.max(1, max - min);
     const newSpan = Math.max(minSpan, Math.min(n - 1, origSpan * factor));
-    // Anchor around the right edge (latest data) when at latest edge, otherwise around viewport midpoint
     const ratio = (max >= n - 1) ? 1.0 : 0.5;
     const anchor = min + origSpan * ratio;
-    applyRange(anchor - newSpan * ratio, anchor + newSpan * (1 - ratio), false);
+    applyRange(anchor - newSpan * ratio, anchor + newSpan * (1 - ratio), false, true);
   };
 
   if (parentEl && totalN > 4) {
@@ -189,7 +221,7 @@ function attachTimeAxisZoomPan(chart, opts = {}) {
 
   const applyRange = (newMin, newMax, silent = false, persist = true) => {
     const n = getTotalLen();
-    if (n <= 1 || !chart.options?.scales?.x) return;
+    if (n <= 1 || !chart.data) return;
     const minSpan = getMinSpan(n);
     let lo = Math.round(newMin);
     let hi = Math.round(newMax);
@@ -206,15 +238,41 @@ function attachTimeAxisZoomPan(chart, opts = {}) {
       lo = Math.max(0, lo - (hi - (n - 1)));
       hi = n - 1;
     }
-    const isFull = (lo <= 0 && hi >= n - 1);
-    chart.options.scales.x.min = isFull ? undefined : lo;
-    chart.options.scales.x.max = isFull ? undefined : hi;
+
+    const prevOffset = chart._viewOffset || 0;
+    const prevFullSel = Number.isInteger(chart._selectedIndex) ? (prevOffset + chart._selectedIndex) : (n - 1);
+
+    curMin = lo;
+    curMax = hi;
+    chart._viewOffset = lo;
+    chart._viewEnd = hi;
+    chart._fullLen = n;
+
+    // Allow dynamic rebasing callbacks (benchmarks / multi-compare) to update fullDatasets before slicing
+    if (onViewportChange) {
+      try { onViewportChange(lo, hi, fullDatasets); } catch (_) {}
+    }
+
+    // True data-slice viewport: keep CategoryScale min/max undefined so Chart.js 4 never desyncs ticks & points
+    if (chart.options?.scales?.x) {
+      chart.options.scales.x.min = undefined;
+      chart.options.scales.x.max = undefined;
+    }
+    chart.data.labels = fullLabels.slice(lo, hi + 1);
+    (chart.data.datasets || []).forEach((ds, idx) => {
+      const snap = fullDatasets[idx];
+      if (!snap) return;
+      ds.data = snap.data.slice(lo, hi + 1);
+      Object.keys(snap.arrProps).forEach(k => {
+        ds[k] = snap.arrProps[k].slice(lo, hi + 1);
+      });
+    });
 
     if (chart.options?.scales?.yVol) {
       const volDs = (chart.data?.datasets || []).find(d => d._isVolume);
       if (volDs && Array.isArray(volDs.data)) {
         let maxV = 0;
-        for (let i = lo; i <= hi; i++) {
+        for (let i = 0; i < volDs.data.length; i++) {
           const v = Number(volDs.data[i] || 0);
           if (v > maxV) maxV = v;
         }
@@ -222,25 +280,31 @@ function attachTimeAxisZoomPan(chart, opts = {}) {
       }
     }
 
-    if (onViewportChange) {
-      try { onViewportChange(lo, hi); } catch (_) {}
+    const visLen = hi - lo + 1;
+    if (Number.isInteger(chart._selectedIndex)) {
+      let nextVisSel = prevFullSel - lo;
+      if (nextVisSel < 0 || nextVisSel >= visLen) nextVisSel = visLen - 1;
+      chart._selectedIndex = nextVisSel;
     }
+
     const isAtDefault = (lo === defMin && hi === defMax);
     if (persist && zoomStore) {
       if (isAtDefault) {
         delete zoomStore[stateKey];
       } else {
-        const lbls = chart.data?.labels || [];
         zoomStore[stateKey] = {
           span: Math.max(1, hi - lo),
           pinnedToRight: (hi >= n - 1),
-          startLabel: lbls[lo] !== undefined ? String(lbls[lo]) : null,
-          endLabel: lbls[hi] !== undefined ? String(lbls[hi]) : null
+          startLabel: fullLabels[lo] !== undefined ? String(fullLabels[lo]) : null,
+          endLabel: fullLabels[hi] !== undefined ? String(fullLabels[hi]) : null
         };
       }
     }
     syncResetButton(!isAtDefault);
     if (!silent) chart.update('none');
+    if (typeof chart._renderDetail === 'function' && Number.isInteger(chart._selectedIndex)) {
+      try { chart._renderDetail(chart._selectedIndex); } catch (_) {}
+    }
   };
 
   const resetZoom = () => {
@@ -277,50 +341,40 @@ function attachTimeAxisZoomPan(chart, opts = {}) {
       pinchAnchorRatio = Math.max(0, Math.min(1, (midX - area.left) / areaW));
       e.preventDefault();
     } else if (e.touches.length === 1) {
-      const nowTs = Date.now();
-      if (nowTs - lastTapTs < 300 && (min !== defMin || max !== defMax)) {
-        lastTapTs = 0;
-        resetZoom();
-        return;
-      }
-      lastTapTs = nowTs;
       mode = 'pan';
-      panLocked = false;
       panStartX = e.touches[0].clientX;
       panStartY = e.touches[0].clientY;
       panStartMin = min;
       panStartMax = max;
+      panLocked = false;
     }
   };
 
   const onTouchMove = (e) => {
     const { n } = getRange();
-    if (n <= 3) return;
     if (mode === 'pinch' && e.touches.length === 2) {
       e.preventDefault();
-      const curDist = Math.max(10, touchDist(e.touches[0], e.touches[1]));
-      const scale = pinchStartDist / curDist;
+      const dist = Math.max(10, touchDist(e.touches[0], e.touches[1]));
+      const scale = dist / pinchStartDist;
       const origSpan = Math.max(1, pinchStartMax - pinchStartMin);
       const minSpan = getMinSpan(n);
-      const newSpan = Math.max(minSpan, Math.min(n - 1, origSpan * scale));
-      const anchorVal = pinchStartMin + origSpan * pinchAnchorRatio;
-      const newMin = anchorVal - newSpan * pinchAnchorRatio;
+      const newSpan = Math.max(minSpan, Math.min(n - 1, origSpan / scale));
+      const anchor = pinchStartMin + origSpan * pinchAnchorRatio;
+      const newMin = anchor - newSpan * pinchAnchorRatio;
       applyRange(newMin, newMin + newSpan);
     } else if (mode === 'pan' && e.touches.length === 1) {
-      const span = panStartMax - panStartMin;
-      if (span >= n - 1) return;
       const dx = e.touches[0].clientX - panStartX;
       const dy = e.touches[0].clientY - panStartY;
       if (!panLocked) {
         if (Math.abs(dx) < 8 && Math.abs(dy) < 8) return;
-        if (Math.abs(dx) > Math.abs(dy) * 1.15) {
-          panLocked = true;
-        } else {
+        if (Math.abs(dy) > Math.abs(dx) * 1.15) {
           mode = null;
           return;
         }
+        panLocked = true;
       }
       e.preventDefault();
+      const span = panStartMax - panStartMin;
       const area = chart.chartArea || { left: 0, right: canvas.clientWidth || 300 };
       const areaW = Math.max(1, area.right - area.left);
       const shift = -Math.round((dx / areaW) * span);
@@ -329,17 +383,19 @@ function attachTimeAxisZoomPan(chart, opts = {}) {
   };
 
   const onTouchEnd = (e) => {
-    if (e.touches.length === 0) {
+    if (mode === 'pan' && !panLocked && e.changedTouches && e.changedTouches.length === 1) {
+      const now = Date.now();
+      if (now - lastTapTs < 320) {
+        const { min, max } = getRange();
+        if (min !== defMin || max !== defMax) resetZoom();
+        lastTapTs = 0;
+      } else {
+        lastTapTs = now;
+      }
+    }
+    if (!e.touches || e.touches.length === 0) {
       mode = null;
       panLocked = false;
-    } else if (e.touches.length === 1 && mode === 'pinch') {
-      const { min, max } = getRange();
-      mode = 'pan';
-      panLocked = false;
-      panStartX = e.touches[0].clientX;
-      panStartY = e.touches[0].clientY;
-      panStartMin = min;
-      panStartMax = max;
     }
   };
 
@@ -349,25 +405,30 @@ function attachTimeAxisZoomPan(chart, opts = {}) {
   let mouseStartMax = 0;
 
   const onWheel = (e) => {
-    if (!e.ctrlKey && !e.metaKey) return;
+    if (!e.ctrlKey && !e.metaKey && Math.abs(e.deltaX) <= Math.abs(e.deltaY)) return;
     const { min, max, n } = getRange();
     if (n <= 3) return;
     e.preventDefault();
-    const rect = canvas.getBoundingClientRect();
-    const area = chart.chartArea || { left: 0, right: rect.width || 1 };
-    const areaW = Math.max(1, area.right - area.left);
-    const ratio = Math.max(0, Math.min(1, (e.clientX - rect.left - area.left) / areaW));
-    const factor = e.deltaY > 0 ? 1.2 : 0.82;
     const origSpan = Math.max(1, max - min);
+    if (Math.abs(e.deltaX) > Math.abs(e.deltaY) && !e.ctrlKey && !e.metaKey) {
+      const step = Math.sign(e.deltaX) * Math.max(1, Math.round(origSpan * 0.15));
+      applyRange(min + step, max + step);
+      return;
+    }
+    const factor = e.deltaY > 0 ? 1.18 : 0.84;
     const minSpan = getMinSpan(n);
     const newSpan = Math.max(minSpan, Math.min(n - 1, origSpan * factor));
+    const rect = canvas.getBoundingClientRect();
+    const area = chart.chartArea || { left: 0, right: rect.width || 1 };
+    const ratio = Math.max(0, Math.min(1, (e.clientX - rect.left - area.left) / Math.max(1, area.right - area.left)));
     const anchor = min + origSpan * ratio;
     applyRange(anchor - newSpan * ratio, anchor + newSpan * (1 - ratio));
   };
 
   const onMouseDown = (e) => {
+    if (e.button !== 0) return;
     const { min, max, n } = getRange();
-    if (e.button !== 0 || (max - min) >= n - 1) return;
+    if (min <= 0 && max >= n - 1) return;
     mousePanning = true;
     mouseStartX = e.clientX;
     mouseStartMin = min;
@@ -405,7 +466,7 @@ function attachTimeAxisZoomPan(chart, opts = {}) {
 
   if (zoomStore && zoomStore[stateKey] && totalN > 1) {
     const saved = zoomStore[stateKey];
-    const lbls = (chart.data?.labels || []).map(l => String(l));
+    const lbls = fullLabels.map(l => String(l));
     const minSpan = getMinSpan(totalN);
     if (saved.pinnedToRight) {
       initMax = totalN - 1;
@@ -437,7 +498,7 @@ function attachTimeAxisZoomPan(chart, opts = {}) {
     applyRange(initMin, initMax, false, false);
   } else {
     if (onViewportChange && totalN > 0) {
-      try { onViewportChange(0, totalN - 1); } catch (_) {}
+      try { onViewportChange(0, totalN - 1, fullDatasets); } catch (_) {}
     }
     syncResetButton(false);
   }
@@ -456,6 +517,14 @@ function attachTimeAxisZoomPan(chart, opts = {}) {
   chart._applyZoomRange = applyRange;
   chart._resetZoom = resetZoom;
   chart._getZoomRange = getRange;
+  chart._syncFullData = (newLabels, newDsList) => {
+    if (Array.isArray(newLabels)) fullLabels = newLabels.slice();
+    if (Array.isArray(newDsList)) {
+      fullDatasets = snapshotDatasets(newDsList, fullLabels.length);
+    }
+    const { min, max } = getRange();
+    applyRange(min, max, true, false);
+  };
   chart._reapplyZoom = () => {
     const { min, max } = getRange();
     applyRange(min, max, true, false);
@@ -1018,19 +1087,25 @@ function renderMonthlyHistoryChart() {
 
     const expectedPrivDs = benchSeries ? 2 : 1;
     if (existingChart && existingChart._renderSig === sig && existingChart.data?.datasets?.length === expectedPrivDs) {
-      existingChart.data.labels = labels;
-      existingChart.data.datasets[0].data = accumReturnPctSeries;
       existingChart.data.datasets[0].borderColor = lineColor;
       existingChart.data.datasets[0].backgroundColor = fillColor;
       existingChart.data.datasets[0].pointBackgroundColor = lineColor;
+      const curLo = typeof existingChart._getZoomRange === 'function' ? existingChart._getZoomRange().min : mhDefaultMin;
+      const dsUpdate = [{ data: accumReturnPctSeries }];
       if (benchSeries && existingChart.data.datasets[1]) {
-        const curLo = typeof existingChart._getZoomRange === 'function' ? existingChart._getZoomRange().min : mhDefaultMin;
-        existingChart.data.datasets[1].data = computeAlignedBench(curLo) || benchSeries;
+        dsUpdate.push({ data: computeAlignedBench(curLo) || benchSeries });
+      }
+      if (typeof existingChart._syncFullData === 'function') {
+        existingChart._syncFullData(labels, dsUpdate);
+      } else {
+        existingChart.data.labels = labels;
+        existingChart.data.datasets[0].data = accumReturnPctSeries;
+        if (dsUpdate[1]) existingChart.data.datasets[1].data = dsUpdate[1].data;
       }
       existingChart.update('none');
       if (typeof existingChart._renderDetail === 'function') {
-        const lastI = Math.max(0, labels.length - 1);
-        existingChart._selectedIndex = Math.min(existingChart._selectedIndex ?? lastI, lastI);
+        const visLast = Math.max(0, (existingChart.data.labels?.length || 1) - 1);
+        existingChart._selectedIndex = Math.min(existingChart._selectedIndex ?? visLast, visLast);
         existingChart._renderDetail(existingChart._selectedIndex);
       }
       return;
@@ -1138,10 +1213,10 @@ function renderMonthlyHistoryChart() {
     attachTimeAxisZoomPan(charts.monthlyHistory, {
       defaultMin: mhDefaultMin,
       defaultMax: mhDefaultMax,
-      onViewportChange: (lo) => {
-        if (baseFullBench && charts.monthlyHistory?.data?.datasets?.[1]) {
+      onViewportChange: (lo, hi, fullDs) => {
+        if (baseFullBench && fullDs?.[1]) {
           const aligned = computeAlignedBench(lo);
-          if (aligned) charts.monthlyHistory.data.datasets[1].data = aligned;
+          if (aligned) fullDs[1].data = aligned;
         }
       }
     });
@@ -1167,15 +1242,21 @@ function renderMonthlyHistoryChart() {
 
     const expectedRetDs = benchSeries ? 3 : 2;
     if (existingChart && existingChart._renderSig === sig && existingChart.data?.datasets?.length === expectedRetDs) {
-      existingChart.data.labels = labels;
-      existingChart.data.datasets[0].data = accumReturnDollarSeries;
       existingChart.data.datasets[0].borderColor = lineColor;
       existingChart.data.datasets[0].backgroundColor = fillColor;
       existingChart.data.datasets[0].pointBackgroundColor = lineColor;
-      existingChart.data.datasets[1].data = accumReturnPctSeries;
+      const curLo = typeof existingChart._getZoomRange === 'function' ? existingChart._getZoomRange().min : mhDefaultMin;
+      const dsUpdate = [{ data: accumReturnDollarSeries }, { data: accumReturnPctSeries }];
       if (benchSeries && existingChart.data.datasets[2]) {
-        const curLo = typeof existingChart._getZoomRange === 'function' ? existingChart._getZoomRange().min : mhDefaultMin;
-        existingChart.data.datasets[2].data = computeAlignedBench(curLo) || benchSeries;
+        dsUpdate.push({ data: computeAlignedBench(curLo) || benchSeries });
+      }
+      if (typeof existingChart._syncFullData === 'function') {
+        existingChart._syncFullData(labels, dsUpdate);
+      } else {
+        existingChart.data.labels = labels;
+        existingChart.data.datasets[0].data = accumReturnDollarSeries;
+        existingChart.data.datasets[1].data = accumReturnPctSeries;
+        if (dsUpdate[2]) existingChart.data.datasets[2].data = dsUpdate[2].data;
       }
       existingChart.update('none');
       return;
@@ -1310,10 +1391,10 @@ function renderMonthlyHistoryChart() {
     attachTimeAxisZoomPan(charts.monthlyHistory, {
       defaultMin: mhDefaultMin,
       defaultMax: mhDefaultMax,
-      onViewportChange: (lo) => {
-        if (baseFullBench && charts.monthlyHistory?.data?.datasets?.[2]) {
+      onViewportChange: (lo, hi, fullDs) => {
+        if (baseFullBench && fullDs?.[2]) {
           const aligned = computeAlignedBench(lo);
-          if (aligned) charts.monthlyHistory.data.datasets[2].data = aligned;
+          if (aligned) fullDs[2].data = aligned;
         }
       }
     });
@@ -1330,9 +1411,13 @@ function renderMonthlyHistoryChart() {
 
   const sig = JSON.stringify({ mode: 'balance', range: historyRangeMonths, isDark, baseCurr, labelsLen: labels.length });
   if (existingChart && existingChart._renderSig === sig && existingChart.data?.datasets?.length === 2) {
-    existingChart.data.labels = labels;
-    existingChart.data.datasets[0].data = balanceSeries;
-    existingChart.data.datasets[1].data = costBasisSeries;
+    if (typeof existingChart._syncFullData === 'function') {
+      existingChart._syncFullData(labels, [{ data: balanceSeries }, { data: costBasisSeries }]);
+    } else {
+      existingChart.data.labels = labels;
+      existingChart.data.datasets[0].data = balanceSeries;
+      existingChart.data.datasets[1].data = costBasisSeries;
+    }
     existingChart.update('none');
     return;
   }
@@ -2243,27 +2328,25 @@ function renderInlineStockChart(tabType) {
   });
 
   if (existingChart && existingChart._renderSig === renderSig && existingChart.data?.datasets?.length === datasets.length) {
-    existingChart.data.labels = labels;
     datasets.forEach((ds, idx) => {
       const targetDs = existingChart.data.datasets[idx];
-      targetDs.data = ds.data;
       targetDs.label = ds.label;
       targetDs.fill = ds.fill;
-      if (ds._isVolume) {
-        targetDs.backgroundColor = ds.backgroundColor;
-        targetDs.borderColor = ds.borderColor;
-      }
       if (ds._tradeMeta) targetDs._tradeMeta = ds._tradeMeta;
       if (ds._divByMonth) targetDs._divByMonth = ds._divByMonth;
     });
-    if (existingChart.options?.scales?.yVol && maxVol > 0) {
-      existingChart.options.scales.yVol.max = maxVol * 4.8;
-    }
     existingChart._renderMonthInspector = renderHoveredMonthInspector;
-    if (typeof existingChart._reapplyZoom === 'function') existingChart._reapplyZoom();
+    if (typeof existingChart._syncFullData === 'function') {
+      existingChart._syncFullData(labels, datasets);
+    } else {
+      existingChart.data.labels = labels;
+      datasets.forEach((ds, idx) => { existingChart.data.datasets[idx].data = ds.data; });
+    }
     existingChart.update('none');
-    const selIdx = Number.isInteger(existingChart._selectedIndex) ? Math.min(existingChart._selectedIndex, labels.length - 1) : (labels.length - 1);
-    renderHoveredMonthInspector(selIdx);
+    const off = existingChart._viewOffset || 0;
+    const visLen = existingChart.data.labels?.length || labels.length;
+    const visSel = Number.isInteger(existingChart._selectedIndex) ? Math.min(existingChart._selectedIndex, visLen - 1) : (visLen - 1);
+    renderHoveredMonthInspector(off + visSel);
     return;
   }
 
@@ -2281,8 +2364,10 @@ function renderInlineStockChart(tabType) {
       interaction: { mode: 'index', intersect: false },
       onClick: (evt, activeElements, chart) => {
         if (activeElements && activeElements.length > 0) {
+          const visIdx = activeElements[0].index;
+          chart._selectedIndex = visIdx;
           const fn = chart._renderMonthInspector || renderHoveredMonthInspector;
-          fn(activeElements[0].index);
+          fn(visIdx + (chart._viewOffset || 0));
         }
       },
       scales: {
@@ -2325,9 +2410,10 @@ function renderInlineStockChart(tabType) {
           callbacks: {
             title: (items) => {
               if (items && items.length > 0) {
-                const idx = items[0].dataIndex;
-                const fn = items[0].chart?._renderMonthInspector || renderHoveredMonthInspector;
-                fn(idx);
+                const visIdx = items[0].dataIndex;
+                const ch = items[0].chart;
+                const fn = ch?._renderMonthInspector || renderHoveredMonthInspector;
+                fn(visIdx + (ch?._viewOffset || 0));
                 return items[0].label || '';
               }
               return '';
@@ -2865,15 +2951,27 @@ function renderTradesBalanceCashflowChart() {
 
   if (charts.tradesBalanceCashflow && charts.tradesBalanceCashflow._renderSig === sig && charts.tradesBalanceCashflow.data?.datasets?.length === 7) {
     const ch = charts.tradesBalanceCashflow;
-    ch.data.labels = labels;
-    ch.data.datasets[0].data = inflowDepositsSeries;
-    ch.data.datasets[1].data = inflowDividendsSeries;
-    ch.data.datasets[2].data = inflowSellsSeries;
-    ch.data.datasets[3].data = outflowBuysSeries;
-    ch.data.datasets[4].data = outflowWithdrawalsSeries;
-    ch.data.datasets[5].data = cashBalanceSeries;
-    ch.data.datasets[6].data = holdingsValueSeries;
     ch._seriesData = seriesData;
+    if (typeof ch._syncFullData === 'function') {
+      ch._syncFullData(labels, [
+        { data: inflowDepositsSeries },
+        { data: inflowDividendsSeries },
+        { data: inflowSellsSeries },
+        { data: outflowBuysSeries },
+        { data: outflowWithdrawalsSeries },
+        { data: cashBalanceSeries },
+        { data: holdingsValueSeries }
+      ]);
+    } else {
+      ch.data.labels = labels;
+      ch.data.datasets[0].data = inflowDepositsSeries;
+      ch.data.datasets[1].data = inflowDividendsSeries;
+      ch.data.datasets[2].data = inflowSellsSeries;
+      ch.data.datasets[3].data = outflowBuysSeries;
+      ch.data.datasets[4].data = outflowWithdrawalsSeries;
+      ch.data.datasets[5].data = cashBalanceSeries;
+      ch.data.datasets[6].data = holdingsValueSeries;
+    }
     ch.update('none');
     return;
   }
@@ -3334,8 +3432,13 @@ function renderProjectedDividendCalendarChart() {
       const xScale = chart.scales?.x;
       const yScale = chart.scales?.y;
       if (!xScale || !yScale) return;
-      const x11 = xScale.getPixelForValue(11);
-      const x12 = xScale.getPixelForValue(12);
+      const off = chart._viewOffset || 0;
+      const v11 = 11 - off;
+      const v12 = 12 - off;
+      const visLen = chart.data?.labels?.length || 0;
+      if (v11 < 0 || v12 >= visLen) return;
+      const x11 = xScale.getPixelForValue(v11);
+      const x12 = xScale.getPixelForValue(v12);
       if (!Number.isFinite(x11) || !Number.isFinite(x12)) return;
       const midX = (x11 + x12) / 2;
       const c = chart.ctx;
@@ -3418,7 +3521,7 @@ function renderProjectedDividendCalendarChart() {
         if (activeEls && activeEls.length > 0) {
           const idx = activeEls[0].index;
           ch._selectedIndex = idx;
-          renderDivMonthDetail(idx);
+          renderDivMonthDetail(idx + (ch._viewOffset || 0));
           ch.draw();
         }
       },
@@ -3458,7 +3561,7 @@ function renderProjectedDividendCalendarChart() {
             if (!items || !items.length) return;
             const idx = items[0].dataIndex;
             context.chart._selectedIndex = idx;
-            renderDivMonthDetail(idx);
+            renderDivMonthDetail(idx + (context.chart._viewOffset || 0));
           }
         }
       }
@@ -3512,16 +3615,26 @@ function renderScorecardStackedChart(scorecardData) {
 
   const sig = JSON.stringify({ mode: dataObj.mode, isDark, hideMoney, baseCurr, fullPeriods });
   if (charts.scorecardStacked && charts.scorecardStacked._renderSig === sig) {
-    charts.scorecardStacked.data.datasets[0].data = unrealizedData;
-    charts.scorecardStacked.data.datasets[1].data = realizedData;
-    charts.scorecardStacked.data.datasets[2].data = dividendsData;
-    charts.scorecardStacked.data.datasets[3].data = netTotalData;
-    charts.scorecardStacked._fullPeriods = fullPeriods;
-    charts.scorecardStacked.update('none');
-    if (typeof charts.scorecardStacked._renderDetail === 'function') {
-      const lastI = Math.max(0, fullPeriods.length - 1);
-      charts.scorecardStacked._selectedIndex = Math.min(charts.scorecardStacked._selectedIndex ?? lastI, lastI);
-      charts.scorecardStacked._renderDetail(charts.scorecardStacked._selectedIndex);
+    const ch = charts.scorecardStacked;
+    ch._fullPeriods = fullPeriods;
+    if (typeof ch._syncFullData === 'function') {
+      ch._syncFullData(labels, [
+        { data: unrealizedData },
+        { data: realizedData },
+        { data: dividendsData },
+        { data: netTotalData }
+      ]);
+    } else {
+      ch.data.datasets[0].data = unrealizedData;
+      ch.data.datasets[1].data = realizedData;
+      ch.data.datasets[2].data = dividendsData;
+      ch.data.datasets[3].data = netTotalData;
+    }
+    ch.update('none');
+    if (typeof ch._renderDetail === 'function') {
+      const visLast = Math.max(0, (ch.data.labels?.length || 1) - 1);
+      ch._selectedIndex = Math.min(ch._selectedIndex ?? visLast, visLast);
+      ch._renderDetail(ch._selectedIndex);
     }
     return;
   }
@@ -3641,8 +3754,10 @@ function renderScorecardStackedChart(scorecardData) {
     const ch = charts.scorecardStacked;
     if (!ch) return;
     const fp = ch._fullPeriods || fullPeriods;
-    if (!fp.length) return;
-    const i = Math.max(0, Math.min(fp.length - 1, idx));
+    const visLen = ch.data.labels?.length || fp.length;
+    if (!visLen) return;
+    const i = Math.max(0, Math.min(visLen - 1, idx));
+    const fpIdx = Math.max(0, Math.min(fp.length - 1, i + (ch._viewOffset || 0)));
     const hide = Fin.isPrivacyMode();
     const uVal = Number(ch.data.datasets[0]?.data?.[i] || 0);
     const rVal = Number(ch.data.datasets[1]?.data?.[i] || 0);
@@ -3654,7 +3769,7 @@ function renderScorecardStackedChart(scorecardData) {
       { label: 'Realized', value: hide ? '••••••' : Fin.currency(rVal, true, baseCurr), color: '#10b981', valueClass: rVal >= 0 ? 'text-emerald-500' : 'text-rose-500' },
       { label: 'Dividends', value: hide ? '••••••' : '+' + Fin.currency(dVal, false, baseCurr), color: '#06b6d4', valueClass: 'text-cyan-500' }
     ];
-    renderDockedChartDetail('scorecard-chart-detail', fp[i], rows);
+    renderDockedChartDetail('scorecard-chart-detail', fp[fpIdx], rows);
   };
   charts.scorecardStacked._renderSig = sig;
   charts.scorecardStacked._fullPeriods = fullPeriods;
@@ -4025,9 +4140,11 @@ function renderMultiTickerCompareChart() {
   attachTimeAxisZoomPan(charts.multiCompare, {
     defaultMin: mcDefMin,
     defaultMax: mcDefMax,
-    onViewportChange: (lo) => {
-      (charts.multiCompare?.data?.datasets || []).forEach(ds => {
-        if (typeof ds._rebaseAt === 'function') ds.data = ds._rebaseAt(lo);
+    onViewportChange: (lo, hi, fullDs) => {
+      (charts.multiCompare?.data?.datasets || []).forEach((ds, idx) => {
+        if (typeof ds._rebaseAt === 'function' && fullDs?.[idx]) {
+          fullDs[idx].data = ds._rebaseAt(lo);
+        }
       });
     }
   });
