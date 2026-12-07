@@ -2576,6 +2576,20 @@ function renderWatchlistAndFundamentals() {
   ]));
 
   const cfg = state.settings || DEFAULT_QUANT_SETTINGS;
+  const globalGrowth = Number(cfg.defaultDcfGrowthPct ?? 10.0);
+  const globalDiscount = Number(cfg.defaultDcfDiscountPct ?? 9.0);
+  const globalTerminal = Number(cfg.defaultDcfTerminalPct ?? 2.5);
+  const grahamMult = Math.max(1, Number(cfg.grahamMultiplier ?? 22.5));
+
+  // Sync top valuation parameter inputs without interrupting active typing
+  const syncParamInput = (id, val) => {
+    const el = document.getElementById(id);
+    if (el && document.activeElement !== el) el.value = val;
+  };
+  syncParamInput('fund-param-growth', globalGrowth);
+  syncParamInput('fund-param-discount', globalDiscount);
+  syncParamInput('fund-param-terminal', globalTerminal);
+  syncParamInput('fund-param-graham', grahamMult);
 
   allTickers.forEach(ticker => {
     const f = state.fundamentals[ticker] || {};
@@ -2583,12 +2597,12 @@ function renderWatchlistAndFundamentals() {
     const tCurr = state.prices[ticker]?.currency || f.currency || MarketAPI.getStaticProfile(ticker).currency || 'HKD';
     const eps = Number(f.eps) || 0;
     const bvps = Number(f.bvps) || 0;
-    const grahamVal = eps > 0 && bvps > 0 ? Math.sqrt(22.5 * eps * bvps) : 0;
+    const grahamVal = eps > 0 && bvps > 0 ? Math.sqrt(grahamMult * eps * bvps) : 0;
 
     const fcfPs = Number(f.fcfPerShare) || (eps > 0 ? eps * 0.9 : 0);
-    const growth = Number(f.growth5y || cfg.defaultDcfGrowthPct || 10.0);
-    const discount = Number(f.discountRate || cfg.defaultDcfDiscountPct || 9.0);
-    const terminal = Number(f.terminalRate || cfg.defaultDcfTerminalPct || 2.5);
+    const growth = f._userCustomDcf ? Number(f.growth5y ?? globalGrowth) : globalGrowth;
+    const discount = f._userCustomDcf ? Number(f.discountRate ?? globalDiscount) : globalDiscount;
+    const terminal = f._userCustomDcf ? Number(f.terminalRate ?? globalTerminal) : globalTerminal;
 
     let dcfVal = 0;
     if (fcfPs > 0 && discount > terminal) {
@@ -2624,6 +2638,10 @@ function renderWatchlistAndFundamentals() {
           <i class="fa-solid fa-pen-to-square text-[11px]"></i>
         </button>
       </td>
+      <td class="py-3 px-4 text-center">${mosBadge}</td>
+      <td class="py-3 px-4 text-right num-font font-semibold text-slate-900 dark:text-white">${curPrice > 0 ? Fin.currency(curPrice, false, tCurr) : '-'}</td>
+      <td class="py-3 px-4 text-right num-font font-bold text-emerald-500">${dcfVal > 0 ? Fin.currency(dcfVal, false, tCurr) : '-'}</td>
+      <td class="py-3 px-4 text-right num-font font-bold text-indigo-500">${grahamVal > 0 ? Fin.currency(grahamVal, false, tCurr) : '-'}</td>
       <td class="py-3 px-4 text-right num-font">${f.pe || '-'}</td>
       <td class="py-3 px-4 text-right num-font text-slate-400">${f.fwdPe || '-'}</td>
       <td class="py-3 px-4 text-right num-font">${eps ? Fin.currency(eps, false, tCurr) : '-'}</td>
@@ -2632,9 +2650,6 @@ function renderWatchlistAndFundamentals() {
       <td class="py-3 px-4 text-right num-font">${f.roe ? f.roe + '%' : '-'}</td>
       <td class="py-3 px-4 text-right num-font">${f.fcf || (fcfPs ? Fin.currency(fcfPs, false, tCurr) + '/sh' : '-')}</td>
       <td class="py-3 px-4 text-right num-font text-cyan-500">${f.divYield ? f.divYield + '%' : '-'}</td>
-      <td class="py-3 px-4 text-right num-font font-bold text-indigo-500">${grahamVal > 0 ? Fin.currency(grahamVal, false, tCurr) : '-'}</td>
-      <td class="py-3 px-4 text-right num-font font-bold text-emerald-500">${dcfVal > 0 ? Fin.currency(dcfVal, false, tCurr) : '-'}</td>
-      <td class="py-3 px-4 text-center">${mosBadge}</td>
     `;
     fundTbody.appendChild(tr);
   });
@@ -4263,6 +4278,35 @@ function setupEventListeners() {
   on('btn-sync-all-api', 'click', () => syncAllMarketData(false));
   on('btn-fetch-monthly-history', 'click', () => syncHistoricalPricesFromCloudflare(true));
   on('btn-fetch-fundamentals-api', 'click', syncFundamentalsViaAPI);
+
+  // Configurable Intrinsic Valuation Parameters Bar (v3.19.2)
+  const applyFundParamsChange = () => {
+    if (!state.settings) state.settings = { ...DEFAULT_QUANT_SETTINGS };
+    const g = parseFloat(document.getElementById('fund-param-growth')?.value);
+    const d = parseFloat(document.getElementById('fund-param-discount')?.value);
+    const t = parseFloat(document.getElementById('fund-param-terminal')?.value);
+    const gm = parseFloat(document.getElementById('fund-param-graham')?.value);
+    if (Number.isFinite(g)) state.settings.defaultDcfGrowthPct = g;
+    if (Number.isFinite(d)) state.settings.defaultDcfDiscountPct = d;
+    if (Number.isFinite(t)) state.settings.defaultDcfTerminalPct = t;
+    if (Number.isFinite(gm) && gm >= 1) state.settings.grahamMultiplier = gm;
+    saveState();
+    renderWatchlistAndFundamentals();
+  };
+  ['fund-param-growth', 'fund-param-discount', 'fund-param-terminal', 'fund-param-graham'].forEach(id => {
+    on(id, 'input', applyFundParamsChange);
+    on(id, 'change', applyFundParamsChange);
+  });
+  on('btn-reset-fund-params', 'click', () => {
+    if (!state.settings) state.settings = { ...DEFAULT_QUANT_SETTINGS };
+    state.settings.defaultDcfGrowthPct = 10.0;
+    state.settings.defaultDcfDiscountPct = 9.0;
+    state.settings.defaultDcfTerminalPct = 2.5;
+    state.settings.grahamMultiplier = 22.5;
+    saveState();
+    renderWatchlistAndFundamentals();
+    showToast('Reset intrinsic valuation parameters to defaults (10% / 9% / 2.5% / 22.5×)', 'info');
+  });
 
   // Cloudflare Worker Manual Sync Controls (Settings, Dividends & News)
   on('btn-trigger-gh-prices', 'click', () => syncHistoricalPricesFromCloudflare(true));
