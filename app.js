@@ -2592,6 +2592,7 @@ function renderWatchlistAndFundamentals() {
   syncParamInput('fund-param-graham', grahamMult);
 
   if (!state.settings.collapsedFundSectors) state.settings.collapsedFundSectors = {};
+  if (!state.settings.valuationModelByTicker) state.settings.valuationModelByTicker = {};
 
   const fundGroupsMap = {};
   allTickers.forEach(ticker => {
@@ -2630,23 +2631,33 @@ function renderWatchlistAndFundamentals() {
       dcfVal = pvCashFlows + pvTerminal;
     }
 
-    const marginOfSafety = dcfVal > 0 && curPrice > 0 ? ((dcfVal - curPrice) / dcfVal) * 100 : 0;
-    const isUndervalued = dcfVal > 0 && curPrice > 0 && marginOfSafety > 15;
+    const rec = getRecommendedValuationModel(ticker, secName, f, dcfVal, grahamVal);
+    const savedChoice = state.settings.valuationModelByTicker[ticker];
+    let activeModel = null;
+    if (savedChoice === 'dcf' && dcfVal > 0) activeModel = 'dcf';
+    else if (savedChoice === 'graham' && grahamVal > 0) activeModel = 'graham';
+    else activeModel = rec.model;
+
+    const activeFairVal = activeModel === 'dcf' ? dcfVal : (activeModel === 'graham' ? grahamVal : 0);
+    const activeModelLabel = activeModel === 'dcf' ? 'DCF Fair Value' : (activeModel === 'graham' ? 'Graham Number' : '');
+    const marginOfSafety = activeFairVal > 0 && curPrice > 0 ? ((activeFairVal - curPrice) / activeFairVal) * 100 : 0;
+    const isUndervalued = activeFairVal > 0 && curPrice > 0 && marginOfSafety > 15;
     let mosBadge = '<span class="text-slate-400">-</span>';
-    if (dcfVal > 0 && curPrice > 0) {
+    if (activeFairVal > 0 && curPrice > 0) {
+      const mosTitle = `Based on ${activeModelLabel}${savedChoice ? ' (Selected)' : ' (Recommended: ' + rec.reason + ')'}`;
       if (marginOfSafety > 15) {
-        mosBadge = `<span class="px-2 py-0.5 rounded-full font-bold bg-emerald-500/20 text-emerald-400 border border-emerald-500/30 text-[10px]">Undervalued (+${marginOfSafety.toFixed(1)}%)</span>`;
+        mosBadge = `<span title="${mosTitle}" class="px-2 py-0.5 rounded-full font-bold bg-emerald-500/20 text-emerald-400 border border-emerald-500/30 text-[10px]">Undervalued (+${marginOfSafety.toFixed(1)}%)</span>`;
       } else if (marginOfSafety < -15) {
-        mosBadge = `<span class="px-2 py-0.5 rounded-full font-bold bg-rose-500/20 text-rose-400 border border-rose-500/30 text-[10px]">Overvalued (${marginOfSafety.toFixed(1)}%)</span>`;
+        mosBadge = `<span title="${mosTitle}" class="px-2 py-0.5 rounded-full font-bold bg-rose-500/20 text-rose-400 border border-rose-500/30 text-[10px]">Overvalued (${marginOfSafety.toFixed(1)}%)</span>`;
       } else {
-        mosBadge = `<span class="px-2 py-0.5 rounded-full font-bold bg-amber-500/20 text-amber-400 border border-amber-500/30 text-[10px]">Fair Value (${marginOfSafety.toFixed(1)}%)</span>`;
+        mosBadge = `<span title="${mosTitle}" class="px-2 py-0.5 rounded-full font-bold bg-amber-500/20 text-amber-400 border border-amber-500/30 text-[10px]">Fair Value (${marginOfSafety.toFixed(1)}%)</span>`;
       }
     }
 
     if (!fundGroupsMap[secName]) {
       fundGroupsMap[secName] = { sector: secName, isEtf, items: [], undervaluedCount: 0 };
     }
-    fundGroupsMap[secName].items.push({ ticker, f, curPrice, tCurr, eps, fcfPs, grahamVal, dcfVal, mosBadge });
+    fundGroupsMap[secName].items.push({ ticker, f, curPrice, tCurr, eps, fcfPs, grahamVal, dcfVal, mosBadge, activeModel, rec });
     if (isUndervalued) fundGroupsMap[secName].undervaluedCount += 1;
   });
 
@@ -2701,7 +2712,26 @@ function renderWatchlistAndFundamentals() {
     fundTbody.appendChild(headerTr);
     attachSectorDragHandlers(headerTr, group.sector, fundTbody, 'data-fund-sector-group', () => visibleFundSectors);
 
-    group.items.forEach(({ ticker, f, curPrice, tCurr, eps, fcfPs, grahamVal, dcfVal, mosBadge }) => {
+    group.items.forEach(({ ticker, f, curPrice, tCurr, eps, fcfPs, grahamVal, dcfVal, mosBadge, activeModel, rec }) => {
+      const dcfActive = activeModel === 'dcf';
+      const grahamActive = activeModel === 'graham';
+      const dcfCellCls = dcfVal > 0
+        ? (dcfActive
+            ? 'cursor-pointer bg-emerald-500/20 dark:bg-emerald-500/25 ring-1 ring-inset ring-emerald-500/50 text-emerald-600 dark:text-emerald-300 font-extrabold'
+            : 'cursor-pointer text-emerald-500/75 hover:bg-emerald-500/10 hover:text-emerald-500 font-semibold')
+        : 'text-slate-400';
+      const grahamCellCls = grahamVal > 0
+        ? (grahamActive
+            ? 'cursor-pointer bg-indigo-500/20 dark:bg-indigo-500/25 ring-1 ring-inset ring-indigo-500/50 text-indigo-600 dark:text-indigo-300 font-extrabold'
+            : 'cursor-pointer text-indigo-500/75 hover:bg-indigo-500/10 hover:text-indigo-500 font-semibold')
+        : 'text-slate-400';
+      const dcfTitle = dcfVal > 0
+        ? (dcfActive ? `Active model: DCF Fair Value (${rec.model === 'dcf' ? 'Recommended: ' + rec.reason : 'User selected'})` : 'Click to use DCF Fair Value for Margin of Safety')
+        : 'DCF unavailable (negative or missing FCF)';
+      const grahamTitle = grahamVal > 0
+        ? (grahamActive ? `Active model: Graham Number (${rec.model === 'graham' ? 'Recommended: ' + rec.reason : 'User selected'})` : 'Click to use Graham Number for Margin of Safety')
+        : 'Graham Number unavailable (missing EPS or BVPS)';
+
       const tr = document.createElement('tr');
       tr.className = `hover:bg-slate-50/80 dark:hover:bg-slate-800/40 transition text-xs ${isCollapsed ? 'hidden' : ''}`;
       tr.setAttribute('data-fund-sector-item', group.sector);
@@ -2714,8 +2744,8 @@ function renderWatchlistAndFundamentals() {
         </td>
         <td class="py-2.5 px-4 text-center">${mosBadge}</td>
         <td class="py-2.5 px-4 text-right num-font font-semibold text-slate-900 dark:text-white">${curPrice > 0 ? Fin.currency(curPrice, false, tCurr) : '-'}</td>
-        <td class="py-2.5 px-4 text-right num-font font-bold text-emerald-500">${dcfVal > 0 ? Fin.currency(dcfVal, false, tCurr) : '-'}</td>
-        <td class="py-2.5 px-4 text-right num-font font-bold text-indigo-500">${grahamVal > 0 ? Fin.currency(grahamVal, false, tCurr) : '-'}</td>
+        <td ${dcfVal > 0 ? `onclick="setTickerValuationModel('${ticker}', 'dcf')"` : ''} title="${dcfTitle}" class="py-2.5 px-4 text-right num-font transition ${dcfCellCls}">${dcfVal > 0 ? Fin.currency(dcfVal, false, tCurr) : '-'}</td>
+        <td ${grahamVal > 0 ? `onclick="setTickerValuationModel('${ticker}', 'graham')"` : ''} title="${grahamTitle}" class="py-2.5 px-4 text-right num-font transition ${grahamCellCls}">${grahamVal > 0 ? Fin.currency(grahamVal, false, tCurr) : '-'}</td>
         <td class="py-2.5 px-4 text-right num-font">${f.pe || '-'}</td>
         <td class="py-2.5 px-4 text-right num-font text-slate-400">${f.fwdPe || '-'}</td>
         <td class="py-2.5 px-4 text-right num-font">${eps ? Fin.currency(eps, false, tCurr) : '-'}</td>
@@ -2782,6 +2812,64 @@ function setAllFundamentalsSectorsCollapsed(collapsed) {
   saveState();
 }
 window.setAllFundamentalsSectorsCollapsed = setAllFundamentalsSectorsCollapsed;
+
+function parseApproxMarketCapUsd(f, ticker) {
+  let raw = Number(f?.marketCapRaw || 0);
+  const str = String(f?.marketCap || '').trim();
+  if (!(raw > 0) && str) {
+    const m = str.match(/([\d.]+)\s*([TMBK])/i);
+    if (m) {
+      const num = parseFloat(m[1]);
+      const unit = m[2].toUpperCase();
+      const mult = unit === 'T' ? 1e12 : (unit === 'B' ? 1e9 : (unit === 'M' ? 1e6 : 1e3));
+      raw = num * mult;
+    }
+  }
+  if (!(raw > 0)) return 0;
+  const isHk = String(ticker || '').toUpperCase().endsWith('.HK') || str.includes('HK$');
+  const isCny = str.includes('¥');
+  if (isHk) return raw / 7.8;
+  if (isCny) return raw / 7.2;
+  return raw;
+}
+
+function getRecommendedValuationModel(ticker, secName, f, dcfVal, grahamVal) {
+  const hasDcf = dcfVal > 0;
+  const hasGraham = grahamVal > 0;
+  if (!hasDcf && !hasGraham) return { model: null, reason: 'No valuation data' };
+  if (hasGraham && !hasDcf) return { model: 'graham', reason: 'DCF unavailable' };
+  if (hasDcf && !hasGraham) return { model: 'dcf', reason: 'Graham unavailable' };
+
+  const sym = String(ticker || '').toUpperCase();
+  const sec = String(secName || f?.sector || '').toLowerCase();
+  const isHkOrUk = sym.endsWith('.HK') || sym.endsWith('.L');
+  const mcapUsd = parseApproxMarketCapUsd(f, sym);
+
+  // Asset-heavy, regulated, cyclical, or financial sectors -> Graham Number
+  if (/(bank|financ|insur|real estate|property|reit|utilit|energy|oil|gas|coal|material|mining|metal|industrial|conglomerate|infra|rail|transport|telecom)/i.test(sec)) {
+    return { model: 'graham', reason: `${secName || 'Asset-heavy'} · Book-value anchored` };
+  }
+  // Asset-light cash-flow compounders -> 2-Stage DCF
+  if (/(tech|software|semi|health|pharma|bio|consumer|retail|internet|comm|media|service)/i.test(sec)) {
+    return { model: 'dcf', reason: `${secName || 'Growth'} · Cash-flow compounder` };
+  }
+  // Market & Market-Cap tie-breaker for general equities:
+  // Mature HK/UK large-caps (>= $10B USD) lean Graham; US or smaller growth caps lean DCF
+  if (isHkOrUk && mcapUsd >= 10e9) {
+    return { model: 'graham', reason: 'HK/UK Large-Cap Value' };
+  }
+  return { model: 'dcf', reason: isHkOrUk ? 'Growth / Mid-Cap FCF' : 'US Market · Cash-flow focus' };
+}
+window.getRecommendedValuationModel = getRecommendedValuationModel;
+
+function setTickerValuationModel(ticker, model) {
+  if (!ticker || (model !== 'dcf' && model !== 'graham')) return;
+  if (!state.settings.valuationModelByTicker) state.settings.valuationModelByTicker = {};
+  state.settings.valuationModelByTicker[ticker] = model;
+  saveState();
+  renderWatchlistAndFundamentals();
+}
+window.setTickerValuationModel = setTickerValuationModel;
 
 // ============================================================================
 // 10. MARKET INTELLIGENCE & COMPANY NEWS TAB RENDERER
