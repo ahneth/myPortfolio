@@ -2591,10 +2591,23 @@ function renderWatchlistAndFundamentals() {
   syncParamInput('fund-param-terminal', globalTerminal);
   syncParamInput('fund-param-graham', grahamMult);
 
+  if (!state.settings.collapsedFundSectors) state.settings.collapsedFundSectors = {};
+
+  const fundGroupsMap = {};
   allTickers.forEach(ticker => {
     const f = state.fundamentals[ticker] || {};
+    const heldMatch = (portfolio.activeHoldings || []).find(h => h.ticker === ticker);
+    const wlMatch = (state.watchlist || []).find(w => w.ticker === ticker);
+    const staticMeta = MarketAPI.getStaticProfile(ticker);
+    const compName = f.name || heldMatch?.companyName || wlMatch?.name || staticMeta.name || ticker;
+    const rawSec = (f._userCustomSector && f.sector)
+      ? f.sector
+      : (heldMatch?.sector || wlMatch?.sector || f.sector || staticMeta.sector || 'Equities');
+    const secName = String(rawSec || 'Equities').trim() || 'Equities';
+    const isEtf = MarketAPI.isEtfSector(secName, ticker, compName);
+
     const curPrice = state.prices[ticker]?.price || 0;
-    const tCurr = state.prices[ticker]?.currency || f.currency || MarketAPI.getStaticProfile(ticker).currency || 'HKD';
+    const tCurr = state.prices[ticker]?.currency || f.currency || staticMeta.currency || 'HKD';
     const eps = Number(f.eps) || 0;
     const bvps = Number(f.bvps) || 0;
     const grahamVal = eps > 0 && bvps > 0 ? Math.sqrt(grahamMult * eps * bvps) : 0;
@@ -2618,6 +2631,7 @@ function renderWatchlistAndFundamentals() {
     }
 
     const marginOfSafety = dcfVal > 0 && curPrice > 0 ? ((dcfVal - curPrice) / dcfVal) * 100 : 0;
+    const isUndervalued = dcfVal > 0 && curPrice > 0 && marginOfSafety > 15;
     let mosBadge = '<span class="text-slate-400">-</span>';
     if (dcfVal > 0 && curPrice > 0) {
       if (marginOfSafety > 15) {
@@ -2629,31 +2643,145 @@ function renderWatchlistAndFundamentals() {
       }
     }
 
-    const tr = document.createElement('tr');
-    tr.className = 'hover:bg-slate-50/80 dark:hover:bg-slate-800/40 transition text-xs';
-    tr.innerHTML = `
-      <td class="py-3 px-4 font-bold text-slate-900 dark:text-white sticky-col-mobile flex items-center gap-1.5">
-        <span>${ticker}</span>
-        <button onclick="openCalcModalForTicker('${ticker}')" class="text-brand-500 hover:text-brand-400 ml-1" title="Edit Metrics & DCF">
-          <i class="fa-solid fa-pen-to-square text-[11px]"></i>
-        </button>
+    if (!fundGroupsMap[secName]) {
+      fundGroupsMap[secName] = { sector: secName, isEtf, items: [], undervaluedCount: 0 };
+    }
+    fundGroupsMap[secName].items.push({ ticker, f, curPrice, tCurr, eps, fcfPs, grahamVal, dcfVal, mosBadge });
+    if (isUndervalued) fundGroupsMap[secName].undervaluedCount += 1;
+  });
+
+  const sortedFundGroups = Object.values(fundGroupsMap).sort((a, b) => compareSectorsByUserOrder(a.sector, b.sector, a.isEtf, b.isEtf));
+  const visibleFundSectors = sortedFundGroups.map(g => g.sector);
+
+  sortedFundGroups.forEach(group => {
+    group.items.sort((a, b) => a.ticker.localeCompare(b.ticker));
+    const isCollapsed = Boolean(state.settings.collapsedFundSectors[group.sector]);
+    const iconCls = getSectorIconClass(group.sector, group.isEtf);
+
+    const headerTr = document.createElement('tr');
+    headerTr.className = `cursor-pointer select-none border-t border-slate-200 dark:border-slate-700/80 transition ${
+      group.isEtf
+        ? 'bg-emerald-50/70 dark:bg-emerald-950/25 hover:bg-emerald-100/70 dark:hover:bg-emerald-950/40'
+        : 'bg-slate-100/85 dark:bg-slate-800/75 hover:bg-slate-200/70 dark:hover:bg-slate-800'
+    }`;
+    headerTr.setAttribute('data-fund-sector-group', group.sector);
+    headerTr.setAttribute('aria-expanded', String(!isCollapsed));
+    headerTr.addEventListener('click', (e) => {
+      if (e.target.closest('.sector-drag-handle')) return;
+      toggleFundamentalsSector(group.sector);
+    });
+
+    headerTr.innerHTML = `
+      <td class="py-1.5 px-2.5 sm:px-3 sticky-col-mobile max-w-[150px] sm:max-w-none ${
+        group.isEtf ? 'bg-emerald-50 dark:bg-slate-900' : 'bg-slate-100 dark:bg-slate-800'
+      }">
+        <div class="flex items-center gap-1.5 sm:gap-2 min-w-0">
+          <span class="sector-drag-handle touch-none cursor-grab active:cursor-grabbing px-0.5 py-1 text-slate-400 hover:text-indigo-500 shrink-0" title="Drag to reorder sector">
+            <i class="fa-solid fa-grip-vertical text-[10px]"></i>
+          </span>
+          <span class="w-4 h-4 sm:w-5 sm:h-5 rounded bg-white/80 dark:bg-slate-700/80 border border-slate-200 dark:border-slate-600 flex items-center justify-center text-[9px] sm:text-[10px] text-slate-600 dark:text-slate-300 shrink-0">
+            <i class="fa-solid ${isCollapsed ? 'fa-chevron-right' : 'fa-chevron-down'}"></i>
+          </span>
+          <i class="fa-solid ${iconCls} text-[11px] sm:text-xs shrink-0"></i>
+          <span class="font-extrabold text-[11px] sm:text-sm tracking-tight text-slate-900 dark:text-white truncate" title="${group.sector}">${group.sector}</span>
+          <span class="text-[9px] sm:text-[10px] font-mono font-semibold px-1.5 py-0.2 rounded-full bg-white dark:bg-slate-700 text-slate-600 dark:text-slate-300 border border-slate-200 dark:border-slate-600 shrink-0">
+            ${group.items.length}
+          </span>
+        </div>
       </td>
-      <td class="py-3 px-4 text-center">${mosBadge}</td>
-      <td class="py-3 px-4 text-right num-font font-semibold text-slate-900 dark:text-white">${curPrice > 0 ? Fin.currency(curPrice, false, tCurr) : '-'}</td>
-      <td class="py-3 px-4 text-right num-font font-bold text-emerald-500">${dcfVal > 0 ? Fin.currency(dcfVal, false, tCurr) : '-'}</td>
-      <td class="py-3 px-4 text-right num-font font-bold text-indigo-500">${grahamVal > 0 ? Fin.currency(grahamVal, false, tCurr) : '-'}</td>
-      <td class="py-3 px-4 text-right num-font">${f.pe || '-'}</td>
-      <td class="py-3 px-4 text-right num-font text-slate-400">${f.fwdPe || '-'}</td>
-      <td class="py-3 px-4 text-right num-font">${eps ? Fin.currency(eps, false, tCurr) : '-'}</td>
-      <td class="py-3 px-4 text-right num-font font-bold">${f.marketCap || '-'}</td>
-      <td class="py-3 px-4 text-right num-font text-slate-400">${f.debtEquity ?? '-'}</td>
-      <td class="py-3 px-4 text-right num-font">${f.roe ? f.roe + '%' : '-'}</td>
-      <td class="py-3 px-4 text-right num-font">${f.fcf || (fcfPs ? Fin.currency(fcfPs, false, tCurr) + '/sh' : '-')}</td>
-      <td class="py-3 px-4 text-right num-font text-cyan-500">${f.divYield ? f.divYield + '%' : '-'}</td>
+      <td colspan="3" class="py-1.5 px-3 text-left">
+        ${group.undervaluedCount > 0
+          ? `<span class="px-2 py-0.5 rounded-full font-bold bg-emerald-500/20 text-emerald-500 dark:text-emerald-400 border border-emerald-500/30 text-[10px]">${group.undervaluedCount} Undervalued</span>`
+          : `<span class="text-[10.5px] text-slate-400 font-mono">${group.items.length} ${group.items.length === 1 ? 'ticker' : 'tickers'}</span>`}
+      </td>
+      <td colspan="9" class="py-1.5 px-3 text-right text-[11px] font-semibold text-brand-600 dark:text-brand-400">
+        <span data-fund-sector-toggle-label>${isCollapsed ? 'Expand' : 'Collapse'}</span>
+      </td>
     `;
-    fundTbody.appendChild(tr);
+    fundTbody.appendChild(headerTr);
+    attachSectorDragHandlers(headerTr, group.sector, fundTbody, 'data-fund-sector-group', () => visibleFundSectors);
+
+    group.items.forEach(({ ticker, f, curPrice, tCurr, eps, fcfPs, grahamVal, dcfVal, mosBadge }) => {
+      const tr = document.createElement('tr');
+      tr.className = `hover:bg-slate-50/80 dark:hover:bg-slate-800/40 transition text-xs ${isCollapsed ? 'hidden' : ''}`;
+      tr.setAttribute('data-fund-sector-item', group.sector);
+      tr.innerHTML = `
+        <td class="py-2.5 px-4 font-bold text-slate-900 dark:text-white sticky-col-mobile flex items-center gap-1.5">
+          <span>${ticker}</span>
+          <button onclick="openCalcModalForTicker('${ticker}')" class="text-brand-500 hover:text-brand-400 ml-1" title="Edit Metrics & DCF">
+            <i class="fa-solid fa-pen-to-square text-[11px]"></i>
+          </button>
+        </td>
+        <td class="py-2.5 px-4 text-center">${mosBadge}</td>
+        <td class="py-2.5 px-4 text-right num-font font-semibold text-slate-900 dark:text-white">${curPrice > 0 ? Fin.currency(curPrice, false, tCurr) : '-'}</td>
+        <td class="py-2.5 px-4 text-right num-font font-bold text-emerald-500">${dcfVal > 0 ? Fin.currency(dcfVal, false, tCurr) : '-'}</td>
+        <td class="py-2.5 px-4 text-right num-font font-bold text-indigo-500">${grahamVal > 0 ? Fin.currency(grahamVal, false, tCurr) : '-'}</td>
+        <td class="py-2.5 px-4 text-right num-font">${f.pe || '-'}</td>
+        <td class="py-2.5 px-4 text-right num-font text-slate-400">${f.fwdPe || '-'}</td>
+        <td class="py-2.5 px-4 text-right num-font">${eps ? Fin.currency(eps, false, tCurr) : '-'}</td>
+        <td class="py-2.5 px-4 text-right num-font font-bold">${f.marketCap || '-'}</td>
+        <td class="py-2.5 px-4 text-right num-font text-slate-400">${f.debtEquity ?? '-'}</td>
+        <td class="py-2.5 px-4 text-right num-font">${f.roe ? f.roe + '%' : '-'}</td>
+        <td class="py-2.5 px-4 text-right num-font">${f.fcf || (fcfPs ? Fin.currency(fcfPs, false, tCurr) + '/sh' : '-')}</td>
+        <td class="py-2.5 px-4 text-right num-font text-cyan-500">${f.divYield ? f.divYield + '%' : '-'}</td>
+      `;
+      fundTbody.appendChild(tr);
+    });
   });
 }
+
+function toggleFundamentalsSector(sectorName) {
+  if (!state.settings.collapsedFundSectors) state.settings.collapsedFundSectors = {};
+  const isCollapsed = !state.settings.collapsedFundSectors[sectorName];
+  state.settings.collapsedFundSectors[sectorName] = isCollapsed;
+  saveState();
+
+  const tbody = document.getElementById('fundamentals-table-body');
+  if (!tbody) return;
+  tbody.querySelectorAll('tr[data-fund-sector-item]').forEach(row => {
+    if (row.getAttribute('data-fund-sector-item') === sectorName) {
+      row.classList.toggle('hidden', isCollapsed);
+    }
+  });
+  tbody.querySelectorAll('tr[data-fund-sector-group]').forEach(hdr => {
+    if (hdr.getAttribute('data-fund-sector-group') === sectorName) {
+      hdr.setAttribute('aria-expanded', String(!isCollapsed));
+      const chev = hdr.querySelector('i.fa-chevron-right, i.fa-chevron-down');
+      if (chev) {
+        chev.classList.toggle('fa-chevron-right', isCollapsed);
+        chev.classList.toggle('fa-chevron-down', !isCollapsed);
+      }
+      const lbl = hdr.querySelector('[data-fund-sector-toggle-label]');
+      if (lbl) lbl.textContent = isCollapsed ? 'Expand' : 'Collapse';
+    }
+  });
+}
+window.toggleFundamentalsSector = toggleFundamentalsSector;
+
+function setAllFundamentalsSectorsCollapsed(collapsed) {
+  if (!state.settings.collapsedFundSectors) state.settings.collapsedFundSectors = {};
+  const isCollapsed = Boolean(collapsed);
+  const tbody = document.getElementById('fundamentals-table-body');
+  if (tbody) {
+    tbody.querySelectorAll('tr[data-fund-sector-group]').forEach(hdr => {
+      const sec = hdr.getAttribute('data-fund-sector-group');
+      if (sec) state.settings.collapsedFundSectors[sec] = isCollapsed;
+      hdr.setAttribute('aria-expanded', String(!isCollapsed));
+      const chev = hdr.querySelector('i.fa-chevron-right, i.fa-chevron-down');
+      if (chev) {
+        chev.classList.toggle('fa-chevron-right', isCollapsed);
+        chev.classList.toggle('fa-chevron-down', !isCollapsed);
+      }
+      const lbl = hdr.querySelector('[data-fund-sector-toggle-label]');
+      if (lbl) lbl.textContent = isCollapsed ? 'Expand' : 'Collapse';
+    });
+    tbody.querySelectorAll('tr[data-fund-sector-item]').forEach(row => {
+      row.classList.toggle('hidden', isCollapsed);
+    });
+  }
+  saveState();
+}
+window.setAllFundamentalsSectorsCollapsed = setAllFundamentalsSectorsCollapsed;
 
 // ============================================================================
 // 10. MARKET INTELLIGENCE & COMPANY NEWS TAB RENDERER
