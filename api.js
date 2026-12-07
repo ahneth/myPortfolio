@@ -978,7 +978,7 @@ var MarketAPI = {
   async fetchCloudflareFundamentals(tickers = []) {
     const syms = Array.from(new Set(tickers.map(t => this.normalizeTicker(t)).filter(Boolean)));
     if (syms.length === 0) return { updated: 0, failed: [], workerOutdated: false };
-    const cfBase = this.getCloudflareProxyBase();
+    const workerBase = (typeof this.getCloudflareWorkerUrl === 'function' ? this.getCloudflareWorkerUrl() : (typeof CLOUDFLARE_WORKER_URL !== 'undefined' ? CLOUDFLARE_WORKER_URL : 'https://myportfolio-quotes.pages.dev')).replace(/\/+$/, '');
     const chunkSize = 12;
     let updated = 0;
     const failed = [];
@@ -986,9 +986,16 @@ var MarketAPI = {
 
     for (let i = 0; i < syms.length; i += chunkSize) {
       const chunk = syms.slice(i, i + chunkSize);
-      const url = `${cfBase}/?type=fundamentals&symbols=${encodeURIComponent(chunk.join(','))}`;
-      const res = await this._fetchWithTimeout(url, 22000);
-      if (!res.ok) {
+      const url = `${workerBase}/?type=fundamentals&symbols=${encodeURIComponent(chunk.join(','))}&_=${Date.now()}`;
+      let res;
+      const ctrl = new AbortController();
+      const timer = setTimeout(() => ctrl.abort(), 22000);
+      try {
+        res = await fetch(url, { signal: ctrl.signal, cache: 'no-store' });
+      } finally {
+        clearTimeout(timer);
+      }
+      if (!res || !res.ok) {
         chunk.forEach(s => failed.push(s));
         continue;
       }
