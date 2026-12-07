@@ -1933,6 +1933,7 @@ function computeAllEligibleDividendEntitlements() {
           ticker: sym,
           exDate,
           payDate: ev.payDate || exDate,
+          payDateEstimated: Boolean(ev.payDateEstimated),
           eligibleShares,
           amountPerShare: amtPerShare,
           grossAmount: grossAmt,
@@ -2200,6 +2201,7 @@ function recalculatePortfolio() {
         id: item.divId,
         ticker: item.ticker,
         payDate: item.payDate,
+        payDateEstimated: Boolean(item.payDateEstimated),
         exDate: item.exDate,
         amountPerShare: item.amountPerShare,
         totalAmount: item.totalAmount,
@@ -2209,7 +2211,7 @@ function recalculatePortfolio() {
         isPaid: !isUnpaid,
         isPending: isUnpaid,
         notes: isUnpaid
-          ? `Pending cash payout — Payable ${item.payDate} (${Fin.shares(item.eligibleShares)} sh held prior to Ex-Date ${item.exDate})`
+          ? `Pending cash payout — Payable ${item.payDate}${item.payDateEstimated ? ' (Est.)' : ''} (${Fin.shares(item.eligibleShares)} sh held prior to Ex-Date ${item.exDate})`
           : `Auto-verified cash payout (${Fin.shares(item.eligibleShares)} sh held prior to Ex-Date ${item.exDate})`
       };
     });

@@ -975,6 +975,72 @@ var MarketAPI = {
     return this.getEmbeddedOrCachedHistory(symbol) || [];
   },
 
+  async fetchCloudflareFundamentals(tickers = []) {
+    const syms = Array.from(new Set(tickers.map(t => this.normalizeTicker(t)).filter(Boolean)));
+    if (syms.length === 0) return { updated: 0, failed: [], workerOutdated: false };
+    const cfBase = this.getCloudflareProxyBase();
+    const chunkSize = 12;
+    let updated = 0;
+    const failed = [];
+    let workerOutdated = false;
+
+    for (let i = 0; i < syms.length; i += chunkSize) {
+      const chunk = syms.slice(i, i + chunkSize);
+      const url = `${cfBase}/?type=fundamentals&symbols=${encodeURIComponent(chunk.join(','))}`;
+      const res = await this._fetchWithTimeout(url, 22000);
+      if (!res.ok) {
+        chunk.forEach(s => failed.push(s));
+        continue;
+      }
+      const data = await res.json();
+      if (data?.type !== 'fundamentals' || !data?.fundamentals) {
+        workerOutdated = true;
+        chunk.forEach(s => failed.push(s));
+        continue;
+      }
+
+      chunk.forEach(sym => {
+        const f = data.fundamentals[sym];
+        if (!f || !f.ok) {
+          failed.push(sym);
+          return;
+        }
+        const staticMeta = this.getStaticProfile(sym);
+        const prev = state.fundamentals[sym] || {};
+        const merged = {
+          ...prev,
+          name: f.name || prev.name || staticMeta.name || sym,
+          sector: (prev._userCustomSector && prev.sector) ? prev.sector : (f.sector || prev.sector || staticMeta.sector || 'Equities'),
+          currency: (prev._userCustomCurrency && prev.currency) ? prev.currency : (f.currency || prev.currency || staticMeta.currency || 'HKD'),
+          quoteType: f.quoteType || prev.quoteType || null,
+          pe: (f.pe !== null && f.pe !== undefined) ? f.pe : (prev.pe || 0),
+          fwdPe: (f.fwdPe !== null && f.fwdPe !== undefined) ? f.fwdPe : (prev.fwdPe || 0),
+          eps: (f.eps !== null && f.eps !== undefined) ? f.eps : (prev.eps || 0),
+          bvps: (f.bvps !== null && f.bvps !== undefined) ? f.bvps : (prev.bvps || 0),
+          marketCap: f.marketCap || prev.marketCap || '',
+          debtEquity: (f.debtEquity !== null && f.debtEquity !== undefined) ? f.debtEquity : (prev.debtEquity ?? null),
+          roe: (f.roe !== null && f.roe !== undefined) ? f.roe : (prev.roe || 0),
+          fcf: f.fcf || prev.fcf || '',
+          fcfPerShare: (f.fcfPerShare !== null && f.fcfPerShare !== undefined) ? f.fcfPerShare : (prev.fcfPerShare || 0),
+          divYield: (f.divYield !== null && f.divYield !== undefined) ? f.divYield : (prev.divYield || 0),
+          high52w: (f.high52w !== null && f.high52w !== undefined) ? f.high52w : (prev.high52w || null),
+          low52w: (f.low52w !== null && f.low52w !== undefined) ? f.low52w : (prev.low52w || null),
+          targetPrice: (f.targetPrice !== null && f.targetPrice !== undefined) ? f.targetPrice : (prev.targetPrice || null),
+          source: f.source || 'Yahoo Finance (quoteSummary)',
+          updatedAt: f.updatedAt || new Date().toISOString()
+        };
+        // Only apply API-inferred 5Y growth if user hasn't manually customized DCF parameters
+        if (!prev._userCustomDcf && f.growth5y !== null && f.growth5y !== undefined) {
+          merged.growth5y = f.growth5y;
+        }
+        state.fundamentals[sym] = merged;
+        updated++;
+      });
+    }
+
+    return { updated, failed, workerOutdated };
+  },
+
   async fetchFundamentals(ticker) {
     const symbol = this.normalizeTicker(ticker);
     const provider = this.getProvider();
@@ -988,16 +1054,16 @@ var MarketAPI = {
 
     if (provider === 'yahoo') {
       try {
-        const q = await this.fetchQuote(symbol);
-        if (q?.name) existing.name = q.name;
-        if (q?.currency) existing.currency = q.currency;
+        const res = await this.fetchCloudflareFundamentals([symbol]);
+        if (res.updated > 0 && state.fundamentals[symbol]) {
+          return state.fundamentals[symbol];
+        }
       } catch (_) {}
 
       try {
-        if (!state.historicalPrices[symbol] || state.historicalPrices[symbol].length === 0) {
-          const hist = await this.fetchMonthlyHistory(symbol);
-          if (hist?.length) state.historicalPrices[symbol] = hist;
-        }
+        const q = await this.fetchQuote(symbol);
+        if (q?.name) existing.name = q.name;
+        if (q?.currency) existing.currency = q.currency;
       } catch (_) {}
 
       state.fundamentals[symbol] = {
@@ -1814,24 +1880,52 @@ async function syncFundamentalsViaAPI() {
     return;
   }
 
-  showToast(`Fetching company fundamentals for ${allTickers.length} ticker(s)...`, 'info');
-  let count = 0;
-  for (const t of allTickers) {
-    try {
-      const fund = await MarketAPI.fetchFundamentals(t);
-      if (fund) {
-        state.fundamentals[t] = fund;
-        count++;
-      }
-    } catch (e) {
-      console.warn(`Fundamentals fetch failed for ${t}:`, e.message);
-    }
-  }
+  const btn = document.getElementById('btn-fetch-fundamentals-api');
+  const icon = btn?.querySelector('i');
+  if (icon) icon.classList.add('fa-spin');
+  if (btn) btn.disabled = true;
 
-  recalculatePortfolio();
-  saveState();
-  renderAll();
-  showToast(`Updated fundamental metrics for ${count} ticker(s)!`, 'success');
+  showToast(`Fetching live fundamentals for ${allTickers.length} ticker(s)...`, 'info');
+  let count = 0;
+  let workerOutdated = false;
+
+  try {
+    if (MarketAPI.getProvider() === 'yahoo') {
+      const res = await MarketAPI.fetchCloudflareFundamentals(allTickers);
+      count = res.updated;
+      workerOutdated = res.workerOutdated;
+    } else {
+      for (const t of allTickers) {
+        try {
+          const fund = await MarketAPI.fetchFundamentals(t);
+          if (fund) {
+            state.fundamentals[t] = fund;
+            count++;
+          }
+        } catch (e) {
+          console.warn(`Fundamentals fetch failed for ${t}:`, e.message);
+        }
+      }
+    }
+
+    recalculatePortfolio();
+    saveState();
+    renderAll();
+
+    if (workerOutdated) {
+      showToast('Update your Cloudflare Worker (_worker.js v3.19.0) to enable live Yahoo fundamentals.', 'error');
+    } else if (count > 0) {
+      showToast(`Updated fundamental & valuation metrics for ${count}/${allTickers.length} ticker(s)!`, 'success');
+    } else {
+      showToast('No fundamental metrics returned. Check Cloudflare Worker status or try again.', 'error');
+    }
+  } catch (err) {
+    if (typeof AppLogger !== 'undefined') AppLogger.error('API', `syncFundamentalsViaAPI failed: ${err.message}`, err);
+    showToast(`Fundamentals sync failed: ${err.message}`, 'error');
+  } finally {
+    if (icon) icon.classList.remove('fa-spin');
+    if (btn) btn.disabled = false;
+  }
 }
 
 function triggerRowPriceFlash(ticker, isUp) {

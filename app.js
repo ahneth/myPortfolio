@@ -2167,7 +2167,7 @@ function renderDividendsTable() {
           <td class="py-2.5 px-3 text-right num-font font-bold text-emerald-500">${d.netYieldPct ? d.netYieldPct.toFixed(2) + '%' : '-'}</td>
           <td class="py-2.5 px-3 text-right num-font">${d.divCagr3Y !== null && d.divCagr3Y !== undefined ? Fin.percent(d.divCagr3Y, true) : '-'}</td>
           <td class="py-2.5 px-3 font-mono text-center">${d.nextExDate || '-'}</td>
-          <td class="py-2.5 px-3 font-mono text-center text-slate-400">${d.nextPayDate || '-'}</td>
+          <td class="py-2.5 px-3 font-mono text-center text-slate-400 whitespace-nowrap">${d.nextPayDate ? `${d.nextPayDate}<span class="ml-1 inline-flex items-center px-1 py-0.2 rounded text-[9px] font-sans font-semibold uppercase tracking-wider bg-slate-500/15 text-slate-500 dark:text-slate-400 border border-slate-400/30" title="Estimated upcoming pay date">Est</span>` : '-'}</td>
           <td class="py-2.5 px-3 text-right num-font font-bold text-amber-500 dark:text-amber-400 unpaid-dividend-amount" title="Estimated upcoming dividend (not yet paid)">${estCash ? (hideMoney ? '••••••' : ('+' + Fin.currency(estCash, false, d.currency))) : '-'}</td>
         </tr>
       `;
@@ -2214,12 +2214,20 @@ function renderDividendsTable() {
   pagedDividends.forEach(div => {
     const dCurr = div.currency || state.prices[div.ticker]?.currency || MarketAPI.getStaticProfile(div.ticker).currency || 'HKD';
     const isUnpaid = Boolean((div.payDate && div.payDate > todayIso) || div.isPending);
+    const schedHistMatch = (div.payDateEstimated === undefined && div.exDate)
+      ? (state?.dividendSchedules?.[div.ticker]?.history || []).find(ev => ev.exDate === div.exDate)
+      : null;
+    const isEstPayDate = Boolean(div.payDateEstimated ?? schedHistMatch?.payDateEstimated);
     const amountColorCls = isUnpaid
       ? 'text-amber-500 dark:text-amber-400 unpaid-dividend-amount'
       : 'text-emerald-600 dark:text-emerald-400 paid-dividend-amount';
-    const payDateBadge = isUnpaid
-      ? `<span class="ml-1.5 inline-flex items-center px-1.5 py-0.2 rounded text-[9px] font-sans font-bold uppercase tracking-wider bg-amber-500/15 text-amber-500 dark:text-amber-400 border border-amber-500/30">Unpaid</span>`
+    const estBadge = isEstPayDate
+      ? `<span class="ml-1 inline-flex items-center px-1 py-0.2 rounded text-[9px] font-sans font-semibold uppercase tracking-wider bg-slate-500/15 text-slate-500 dark:text-slate-400 border border-slate-400/30" title="Estimated pay date (official pay date not included in live feed)">Est</span>`
       : '';
+    const unpaidBadge = isUnpaid
+      ? `<span class="ml-1 inline-flex items-center px-1.5 py-0.2 rounded text-[9px] font-sans font-bold uppercase tracking-wider bg-amber-500/15 text-amber-500 dark:text-amber-400 border border-amber-500/30">Unpaid</span>`
+      : '';
+    const payDateBadge = estBadge + unpaidBadge;
     const tr = document.createElement('tr');
     tr.className = isUnpaid
       ? 'bg-amber-500/[0.03] hover:bg-amber-500/[0.08] transition text-xs'
@@ -4069,7 +4077,8 @@ function saveValuationFromModal() {
     fcfPerShare: parseFloat(document.getElementById('calc-dcf-fcf').value) || 0,
     growth5y: parseFloat(document.getElementById('calc-dcf-growth').value) || 10,
     discountRate: parseFloat(document.getElementById('calc-dcf-discount').value) || 9,
-    terminalRate: parseFloat(document.getElementById('calc-dcf-terminal').value) || 2.5
+    terminalRate: parseFloat(document.getElementById('calc-dcf-terminal').value) || 2.5,
+    _userCustomDcf: true
   };
 
   recalculatePortfolio();
