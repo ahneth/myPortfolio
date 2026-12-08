@@ -38,7 +38,7 @@ var hudCrosshairPlugin = {
 
     if (chart._drawHorizontalPriceCrosshair && Number.isInteger(selIdx)) {
       const dsList = chart.data?.datasets || [];
-      let closeDsIdx = dsList.findIndex(d => d && (d._isClosePrice || String(d.label || '').startsWith('Monthly Close')));
+      let closeDsIdx = dsList.findIndex(d => d && (d._isClosePrice || /close/i.test(String(d.label || ''))));
       if (closeDsIdx < 0) closeDsIdx = 0;
       const closeDs = dsList[closeDsIdx];
       let y = null;
@@ -1891,6 +1891,7 @@ function renderInlineStockChart(tabType) {
     {
       label: `Close (${currency})`,
       data: closeData,
+      _isClosePrice: true,
       borderColor: mainColor,
       backgroundColor: mainColor,
       borderWidth: 1.8,
