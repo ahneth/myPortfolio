@@ -23,14 +23,43 @@ var hudCrosshairPlugin = {
     const bottomY = chart.chartArea.bottom;
     const isDark = document.documentElement.classList.contains('dark');
 
+    const leftX = chart.chartArea.left;
+    const rightX = chart.chartArea.right;
+    const lineColor = isDark ? 'rgba(226, 232, 240, 0.35)' : 'rgba(15, 23, 42, 0.28)';
+
     ctx.save();
     ctx.beginPath();
     ctx.moveTo(x, topY);
     ctx.lineTo(x, bottomY);
     ctx.lineWidth = 1.2;
-    ctx.strokeStyle = isDark ? 'rgba(226, 232, 240, 0.35)' : 'rgba(15, 23, 42, 0.28)';
+    ctx.strokeStyle = lineColor;
     ctx.setLineDash([3, 3]);
     ctx.stroke();
+
+    if (chart._drawHorizontalPriceCrosshair && Number.isInteger(selIdx)) {
+      const dsList = chart.data?.datasets || [];
+      let closeDsIdx = dsList.findIndex(d => d && (d._isClosePrice || String(d.label || '').startsWith('Monthly Close')));
+      if (closeDsIdx < 0) closeDsIdx = 0;
+      const closeDs = dsList[closeDsIdx];
+      let y = null;
+      const meta = closeDs ? chart.getDatasetMeta(closeDsIdx) : null;
+      const pt = meta?.data?.[selIdx];
+      if (pt && Number.isFinite(pt.y)) {
+        y = pt.y;
+      } else if (closeDs && chart.scales?.y) {
+        const rawV = Number(closeDs.data?.[selIdx]);
+        if (Number.isFinite(rawV)) y = chart.scales.y.getPixelForValue(rawV);
+      }
+      if (Number.isFinite(y) && y >= topY && y <= bottomY) {
+        ctx.beginPath();
+        ctx.moveTo(leftX, y);
+        ctx.lineTo(rightX, y);
+        ctx.lineWidth = 1.2;
+        ctx.strokeStyle = lineColor;
+        ctx.setLineDash([3, 3]);
+        ctx.stroke();
+      }
+    }
     ctx.setLineDash([]);
 
     if (chart._drawSelectionMarkers && Number.isInteger(selIdx)) {
@@ -2406,6 +2435,7 @@ function renderInlineStockChart(tabType) {
           chart._selectedIndex = visIdx;
           const fn = chart._renderMonthInspector || renderHoveredMonthInspector;
           fn(visIdx + (chart._viewOffset || 0));
+          chart.draw();
         }
       },
       scales: {
@@ -2465,6 +2495,8 @@ function renderInlineStockChart(tabType) {
   chartInstance._renderSig = renderSig;
   chartInstance._mountedTicker = ticker;
   chartInstance._closeData = closeData;
+  chartInstance._drawHorizontalPriceCrosshair = true;
+  chartInstance._selectedIndex = labels.length - 1;
   chartInstance._renderMonthInspector = renderHoveredMonthInspector;
   charts[chartKey] = chartInstance;
   renderHoveredMonthInspector(labels.length - 1);

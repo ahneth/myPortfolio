@@ -5096,11 +5096,7 @@ function bootstrapPortfolioApp() {
   }, 150);
 }
 
-if (document.readyState === 'loading') {
-  document.addEventListener('DOMContentLoaded', bootstrapPortfolioApp);
-} else {
-  bootstrapPortfolioApp();
-}
+// bootstrapPortfolioApp() moved to end of app.js so all bottom-of-file vars initialize first under <script defer>
 
 window.renderAll = renderAll;
 window.renderKPIs = renderKPIs;
@@ -6293,7 +6289,7 @@ function renderMonthlyTradeMatrix() {
 
   sortedSectors.forEach(sec => {
     const tickerRows = Object.values(sec.tickers).sort((a, b) => b.totalVol - a.totalVol);
-    const isExpanded = tradeMatrixExpandedSectors.has(sec.key);
+    const isExpanded = Boolean(tradeMatrixExpandedSectors && tradeMatrixExpandedSectors.has(sec.key));
     const secIcon = typeof getSectorIconClass === 'function' ? getSectorIconClass(sec.key, sec.isEtf) : 'fa-layer-group text-slate-400';
 
     htmlStr += `<tr data-matrix-sector="${sec.key}" aria-expanded="${isExpanded}" class="cursor-pointer select-none ${sec.isEtf ? 'bg-emerald-50/60 dark:bg-emerald-950/20 hover:bg-emerald-100/60 dark:hover:bg-emerald-950/35' : 'bg-slate-100/80 dark:bg-slate-800/70 hover:bg-slate-200/60 dark:hover:bg-slate-800'} border-y border-slate-200/80 dark:border-slate-700/80 transition">
@@ -6385,3 +6381,10 @@ function updateBackupAgeBadge() {
   }
 }
 window.updateBackupAgeBadge = updateBackupAgeBadge;
+
+// Bootstrap after the entire app.js module has finished top-level initialization
+if (document.readyState === 'loading') {
+  document.addEventListener('DOMContentLoaded', bootstrapPortfolioApp);
+} else {
+  bootstrapPortfolioApp();
+}
