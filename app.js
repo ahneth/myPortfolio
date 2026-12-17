@@ -148,6 +148,7 @@ function renderSingleTabContent(tabName) {
       try { renderDashboardActionRadar(); } catch (err) { if (typeof AppLogger !== 'undefined') AppLogger.error('UI', `renderDashboardActionRadar failed: ${err.message}`, err); }
       try { populateHistorySelector(); } catch (err) { if (typeof AppLogger !== 'undefined') AppLogger.error('UI', `populateHistorySelector failed: ${err.message}`, err); }
       try { renderCharts(); } catch (err) { if (typeof AppLogger !== 'undefined') AppLogger.error('Charts', `renderCharts failed: ${err.message}`, err); }
+      try { renderAnnualTradeScorecard(); } catch (err) { if (typeof AppLogger !== 'undefined') AppLogger.error('UI', `renderAnnualTradeScorecard failed: ${err.message}`, err); }
       break;
     case 'holdings':
       try { populateHistorySelector(); } catch (err) { if (typeof AppLogger !== 'undefined') AppLogger.error('UI', `populateHistorySelector failed: ${err.message}`, err); }
@@ -156,7 +157,6 @@ function renderSingleTabContent(tabName) {
       break;
     case 'transactions':
       try { renderTradeSimulationTable(); } catch (err) { if (typeof AppLogger !== 'undefined') AppLogger.error('UI', `renderTradeSimulationTable failed: ${err.message}`, err); }
-      try { renderAnnualTradeScorecard(); } catch (err) { if (typeof AppLogger !== 'undefined') AppLogger.error('UI', `renderAnnualTradeScorecard failed: ${err.message}`, err); }
       try { renderMonthlyTradeMatrix(); } catch (err) { if (typeof AppLogger !== 'undefined') AppLogger.error('UI', `renderMonthlyTradeMatrix failed: ${err.message}`, err); }
       try { renderTransactionsTable(); } catch (err) { if (typeof AppLogger !== 'undefined') AppLogger.error('UI', `renderTransactionsTable failed: ${err.message}`, err); }
       try { if (typeof renderTradesBalanceCashflowChart === 'function') renderTradesBalanceCashflowChart(); } catch (err) { if (typeof AppLogger !== 'undefined') AppLogger.error('Charts', `renderTradesBalanceCashflowChart failed: ${err.message}`, err); }
