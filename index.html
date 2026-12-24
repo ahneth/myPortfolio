@@ -190,7 +190,7 @@
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700;800&family=JetBrains+Mono:wght@400;500;600;700&display=swap" rel="stylesheet">
 
   <!-- External Custom CSS (styles.css) -->
-  <link id="myportfolio-styles" rel="stylesheet" href="styles.css?v=20261217_0940" />
+  <link id="myportfolio-styles" rel="stylesheet" href="styles.css?v=20261223_2330" />
 </head>
 <body data-device="desktop" class="bg-slate-50 dark:bg-dark-bg text-slate-800 dark:text-slate-100 min-h-screen flex flex-col transition-colors duration-200">
 
@@ -854,6 +854,10 @@
             <p id="holdings-chart-stock-subtitle" class="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5">Click any stock row in Holdings above to inspect its monthly closing price trend</p>
           </div>
           <div class="flex flex-wrap items-center gap-1.5 sm:gap-2">
+            <div class="inline-flex items-center p-0.5 rounded-lg bg-slate-100 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-[11px] font-semibold">
+              <button type="button" onclick="setInlineStockChartMode('monthly', 'holdings')" data-chart-mode-btn="holdings:monthly" class="px-2 py-0.5 rounded-md bg-white dark:bg-slate-700 text-slate-900 dark:text-white shadow-sm transition">Monthly</button>
+              <button type="button" onclick="setInlineStockChartMode('daily', 'holdings')" data-chart-mode-btn="holdings:daily" class="px-2 py-0.5 rounded-md text-slate-500 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white transition">Daily 3M</button>
+            </div>
             <button type="button" onclick="toggleChartOverlay('sma', 'holdings')" class="btn-toggle-chart-sma px-2.5 py-1 rounded-lg text-[11px] font-semibold border bg-amber-500/15 text-amber-600 dark:text-amber-400 border-amber-500/40 transition" title="Toggle SMA 20/50/200 Moving Average Overlays">SMA Overlays</button>
             <button type="button" onclick="toggleChartOverlay('reg', 'holdings')" class="btn-toggle-chart-reg px-2.5 py-1 rounded-lg text-[11px] font-semibold border bg-purple-500/15 text-purple-600 dark:text-purple-400 border-purple-500/40 transition" title="Toggle 12M Log-Linear Regression Trend Channel">12M Reg Channel</button>
             <button type="button" onclick="toggleChartOverlay('cushion', 'holdings')" class="btn-toggle-chart-cushion px-2.5 py-1 rounded-lg text-[11px] font-semibold border bg-emerald-500/15 text-emerald-600 dark:text-emerald-400 border-emerald-500/40 transition" title="Toggle Profit/Loss Cushion shading vs. Avg Cost">P/L Cushion</button>
@@ -1365,6 +1369,10 @@
             <p id="watchlist-chart-stock-subtitle" class="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5">Click any stock row in Watchlist above to inspect its monthly closing price trend</p>
           </div>
           <div class="flex flex-wrap items-center gap-1.5 sm:gap-2">
+            <div class="inline-flex items-center p-0.5 rounded-lg bg-slate-100 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-[11px] font-semibold">
+              <button type="button" onclick="setInlineStockChartMode('monthly', 'watchlist')" data-chart-mode-btn="watchlist:monthly" class="px-2 py-0.5 rounded-md bg-white dark:bg-slate-700 text-slate-900 dark:text-white shadow-sm transition">Monthly</button>
+              <button type="button" onclick="setInlineStockChartMode('daily', 'watchlist')" data-chart-mode-btn="watchlist:daily" class="px-2 py-0.5 rounded-md text-slate-500 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white transition">Daily 3M</button>
+            </div>
             <button type="button" onclick="toggleChartOverlay('sma', 'watchlist')" class="btn-toggle-chart-sma px-2.5 py-1 rounded-lg text-[11px] font-semibold border bg-amber-500/15 text-amber-600 dark:text-amber-400 border-amber-500/40 transition" title="Toggle SMA 20/50/200 Moving Average Overlays">SMA Overlays</button>
             <button type="button" onclick="toggleChartOverlay('reg', 'watchlist')" class="btn-toggle-chart-reg px-2.5 py-1 rounded-lg text-[11px] font-semibold border bg-purple-500/15 text-purple-600 dark:text-purple-400 border-purple-500/40 transition" title="Toggle 12M Log-Linear Regression Trend Channel">12M Reg Channel</button>
             <button type="button" onclick="toggleChartOverlay('div', 'watchlist')" class="btn-toggle-chart-div px-2.5 py-1 rounded-lg text-[11px] font-semibold border bg-cyan-500/15 text-cyan-600 dark:text-cyan-400 border-cyan-500/40 transition" title="Toggle Ex-Dividend Markers (D) on chart">Div (D)</button>
@@ -2859,18 +2867,18 @@
   <!-- TOAST NOTIFICATION CONTAINER -->
   <div id="toast-container" class="fixed bottom-16 md:bottom-5 right-4 z-50 flex flex-col gap-2 max-w-sm pointer-events-none"></div>
   <!-- Module: version.js -->
-  <script data-module="version.js" src="version.js?v=20261217_0940" defer></script>
+  <script data-module="version.js" src="version.js?v=20261223_2330" defer></script>
   <!-- Module: logger.js -->
-  <script data-module="logger.js" src="logger.js?v=20261217_0940" defer></script>
+  <script data-module="logger.js" src="logger.js?v=20261223_2330" defer></script>
   <!-- Module: utils.js -->
-  <script data-module="utils.js" src="utils.js?v=20261217_0940" defer></script>
+  <script data-module="utils.js" src="utils.js?v=20261223_2330" defer></script>
   <!-- Module: api.js -->
-  <script data-module="api.js" src="api.js?v=20261217_0940" defer></script>
+  <script data-module="api.js" src="api.js?v=20261223_2330" defer></script>
   <!-- Module: portfolio.js -->
-  <script data-module="portfolio.js" src="portfolio.js?v=20261217_0940" defer></script>
+  <script data-module="portfolio.js" src="portfolio.js?v=20261223_2330" defer></script>
   <!-- Module: charts.js -->
-  <script data-module="charts.js" src="charts.js?v=20261217_0940" defer></script>
+  <script data-module="charts.js" src="charts.js?v=20261223_2330" defer></script>
   <!-- Module: app.js -->
-  <script data-module="app.js" src="app.js?v=20261217_0940" defer></script>
+  <script data-module="app.js" src="app.js?v=20261223_2330" defer></script>
 </body>
 </html>

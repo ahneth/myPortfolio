@@ -566,8 +566,108 @@ function attachTimeAxisZoomPan(chart, opts = {}) {
 window.attachTimeAxisZoomPan = attachTimeAxisZoomPan;
 
 
+// v3.22.0: Zero-Dependency Native Candlestick Drawing Plugin (draws wicks & bodies before EMA lines)
+var candlestickPlugin = {
+  id: 'nativeCandlestick',
+  beforeDatasetsDraw: (chart) => {
+    const bars = chart._visibleCandles;
+    if (!Array.isArray(bars) || bars.length === 0) return;
+    const xScale = chart.scales?.x;
+    const yScale = chart.scales?.y;
+    const area = chart.chartArea;
+    if (!xScale || !yScale || !area) return;
+
+    const ctx = chart.ctx;
+    const areaW = Math.max(1, area.right - area.left);
+    const bodyW = Math.max(2.5, Math.min(10, (areaW / Math.max(1, bars.length)) * 0.62));
+    const halfW = bodyW / 2;
+
+    ctx.save();
+    ctx.beginPath();
+    ctx.rect(area.left, area.top, area.right - area.left, area.bottom - area.top);
+    ctx.clip();
+
+    for (let i = 0; i < bars.length; i++) {
+      const b = bars[i];
+      if (!b) continue;
+      const x = xScale.getPixelForValue(i);
+      const yO = yScale.getPixelForValue(b.open);
+      const yH = yScale.getPixelForValue(b.high);
+      const yL = yScale.getPixelForValue(b.low);
+      const yC = yScale.getPixelForValue(b.close);
+      if (!Number.isFinite(x) || !Number.isFinite(yO) || !Number.isFinite(yH) || !Number.isFinite(yL) || !Number.isFinite(yC)) continue;
+
+      const isUp = b.close >= b.open;
+      const fillCol = isUp ? '#10b981' : '#f43f5e';
+      const wickCol = isUp ? '#059669' : '#e11d48';
+
+      // High-Low Wick
+      ctx.beginPath();
+      ctx.strokeStyle = wickCol;
+      ctx.lineWidth = 1.2;
+      ctx.moveTo(x, yH);
+      ctx.lineTo(x, yL);
+      ctx.stroke();
+
+      // Open-Close Body
+      const topBody = Math.min(yO, yC);
+      const bodyH = Math.max(1.5, Math.abs(yC - yO));
+      ctx.fillStyle = fillCol;
+      ctx.fillRect(x - halfW, topBody, bodyW, bodyH);
+    }
+
+    ctx.restore();
+  }
+};
+
+function computeEmaSeries(values, period) {
+  const n = Array.isArray(values) ? values.length : 0;
+  const out = new Array(n).fill(null);
+  if (n < period || period < 1) return out;
+  let sum = 0;
+  for (let i = 0; i < period; i++) sum += Number(values[i] || 0);
+  let ema = sum / period;
+  out[period - 1] = Fin.round(ema, 4);
+  const k = 2 / (period + 1);
+  for (let i = period; i < n; i++) {
+    const v = Number(values[i] || 0);
+    ema = v * k + ema * (1 - k);
+    out[i] = Fin.round(ema, 4);
+  }
+  return out;
+}
+window.computeEmaSeries = computeEmaSeries;
+
+window.inlineStockChartMode = window.inlineStockChartMode || { holdings: 'monthly', watchlist: 'monthly' };
+
+function syncInlineChartModeButtons(tabType) {
+  const activeMode = (window.inlineStockChartMode && window.inlineStockChartMode[tabType]) || 'monthly';
+  ['monthly', 'daily'].forEach(m => {
+    const btn = document.querySelector(`[data-chart-mode-btn="${tabType}:${m}"]`);
+    if (!btn) return;
+    if (m === activeMode) {
+      btn.className = 'px-2 py-0.5 rounded-md bg-white dark:bg-slate-700 text-slate-900 dark:text-white shadow-sm transition';
+    } else {
+      btn.className = 'px-2 py-0.5 rounded-md text-slate-500 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white transition';
+    }
+  });
+}
+
+function setInlineStockChartMode(mode, tabType) {
+  const t = tabType === 'watchlist' ? 'watchlist' : 'holdings';
+  const m = mode === 'daily' ? 'daily' : 'monthly';
+  if (!window.inlineStockChartMode) window.inlineStockChartMode = { holdings: 'monthly', watchlist: 'monthly' };
+  window.inlineStockChartMode[t] = m;
+  syncInlineChartModeButtons(t);
+  renderInlineStockChart(t);
+}
+window.setInlineStockChartMode = setInlineStockChartMode;
+
 if (typeof Chart !== 'undefined' && !Chart.registry?.plugins?.get('hudCrosshair')) {
   Chart.register(hudCrosshairPlugin);
+}
+if (typeof Chart !== 'undefined' && !Chart.registry?.plugins?.get('nativeCandlestick')) {
+  Chart.register(candlestickPlugin);
 }
 
 // v3.6.1: Global state for Benchmark Comparison Overlay & 12M Projected Dividend Calendar
@@ -1568,6 +1668,11 @@ function renderInlineStockChart(tabType) {
   const isHoldings = tabType === 'holdings';
   const ticker = isHoldings ? selectedHoldingsTicker : selectedWatchlistTicker;
   const rangeMonths = isHoldings ? holdingsStockRangeMonths : watchlistStockRangeMonths;
+  syncInlineChartModeButtons(isHoldings ? 'holdings' : 'watchlist');
+  const activeMode = (window.inlineStockChartMode && window.inlineStockChartMode[isHoldings ? 'holdings' : 'watchlist']) || 'monthly';
+  if (activeMode === 'daily') {
+    return renderInlineDailyCandlestickChart(tabType, ticker);
+  }
 
   const cardEl = document.getElementById(isHoldings ? 'holdings-stock-chart-card' : 'watchlist-stock-chart-card');
   const canvasEl = document.getElementById(isHoldings ? 'chart-holdings-stock-history' : 'chart-watchlist-stock-history');
@@ -2961,6 +3066,350 @@ function renderPnlBreakdownChart() {
 
 window.renderCharts = renderCharts;
 window.renderMonthlyHistoryChart = renderMonthlyHistoryChart;
+
+async function renderInlineDailyCandlestickChart(tabType, ticker) {
+  const isHoldings = tabType === 'holdings';
+  const cardEl = document.getElementById(isHoldings ? 'holdings-stock-chart-card' : 'watchlist-stock-chart-card');
+  const canvasEl = document.getElementById(isHoldings ? 'chart-holdings-stock-history' : 'chart-watchlist-stock-history');
+  const titleEl = document.getElementById(isHoldings ? 'holdings-chart-stock-title' : 'watchlist-chart-stock-title');
+  const subEl = document.getElementById(isHoldings ? 'holdings-chart-stock-subtitle' : 'watchlist-chart-stock-subtitle');
+  const emptyEl = document.getElementById(isHoldings ? 'holdings-chart-empty' : 'watchlist-chart-empty');
+  const statsEl = document.getElementById(isHoldings ? 'holdings-chart-period-stats' : 'watchlist-chart-period-stats');
+  const legendEl = document.getElementById(isHoldings ? 'holdings-chart-legend' : 'watchlist-chart-legend');
+  const hoverDetailEl = document.getElementById(isHoldings ? 'holdings-chart-hover-detail' : 'watchlist-chart-hover-detail');
+  if (!cardEl || !canvasEl) return;
+
+  const chartKey = isHoldings ? 'holdingsStockHistory' : 'watchlistStockHistory';
+  if (!ticker) {
+    cardEl.classList.add('hidden');
+    return;
+  }
+  cardEl.classList.remove('hidden');
+
+  const pm = portfolio?.priceMetrics?.[ticker] || null;
+  const staticMeta = MarketAPI.getStaticProfile(ticker);
+  const currency = state?.prices?.[ticker]?.currency || state?.fundamentals?.[ticker]?.currency || pm?.currency || staticMeta.currency || (ticker.endsWith('.HK') ? 'HKD' : 'USD');
+  const companyName = state?.fundamentals?.[ticker]?.name || staticMeta.name || ticker;
+  if (titleEl) {
+    titleEl.innerHTML = `<span class="font-mono text-brand-600 dark:text-brand-400">${ticker}</span> <span class="text-slate-400 font-normal">&mdash;</span> <span>${companyName}</span>`;
+  }
+
+  const cacheHit = window._dailyHistoryCache?.[ticker];
+  let rawBars = (cacheHit && Array.isArray(cacheHit.bars) && cacheHit.bars.length > 0 && (Date.now() - cacheHit.fetchedAt) < 10 * 60 * 1000)
+    ? cacheHit.bars
+    : null;
+
+  if (!rawBars) {
+    if (emptyEl) {
+      emptyEl.classList.remove('hidden');
+      emptyEl.innerHTML = `<i class="fa-solid fa-spinner fa-spin text-2xl mb-2 text-brand-500"></i><span>Loading daily candlestick data for ${ticker}...</span>`;
+    }
+    try {
+      rawBars = await MarketAPI.fetchDailyHistory(ticker, false);
+    } catch (err) {
+      if (emptyEl) {
+        emptyEl.classList.remove('hidden');
+        emptyEl.innerHTML = `<i class="fa-solid fa-triangle-exclamation text-2xl mb-2 text-amber-500"></i><span>Unable to load daily data for ${ticker}: ${err.message}</span>`;
+      }
+      return;
+    }
+    // Guard against user switching ticker or switching back to monthly while awaiting network
+    const curSel = isHoldings ? selectedHoldingsTicker : selectedWatchlistTicker;
+    const curMode = window.inlineStockChartMode?.[isHoldings ? 'holdings' : 'watchlist'] || 'monthly';
+    if (curSel !== ticker || curMode !== 'daily') return;
+  }
+
+  if (!Array.isArray(rawBars) || rawBars.length === 0) {
+    if (emptyEl) {
+      emptyEl.classList.remove('hidden');
+      emptyEl.innerHTML = `<i class="fa-solid fa-chart-column text-2xl mb-2 opacity-40"></i><span>No daily price bars available for ${ticker}</span>`;
+    }
+    return;
+  }
+  if (emptyEl) emptyEl.classList.add('hidden');
+
+  // Clone bars & blend live quote onto final bar if available
+  const bars = rawBars.map(b => ({ ...b }));
+  const livePx = Number(state?.prices?.[ticker]?.price || 0);
+  if (livePx > 0 && bars.length > 0) {
+    const last = bars[bars.length - 1];
+    last.close = Fin.round(livePx, 4);
+    last.high = Math.max(last.high, last.close);
+    last.low = Math.min(last.low, last.close);
+  }
+
+  const labels = bars.map(b => b.date);
+  const closes = bars.map(b => b.close);
+  const highs = bars.map(b => b.high);
+  const lows = bars.map(b => b.low);
+  const volumes = bars.map(b => Number(b.volume || 0));
+  const ema20 = computeEmaSeries(closes, 20);
+  const ema60 = computeEmaSeries(closes, 60);
+
+  const defSpan = 63; // ~3 months of trading days
+  const defMin = Math.max(0, bars.length - defSpan);
+  const defMax = Math.max(0, bars.length - 1);
+
+  if (subEl) {
+    const lastE20 = ema20[bars.length - 1];
+    const lastE60 = ema60[bars.length - 1];
+    const crossTag = (lastE20 && lastE60) ? (lastE20 >= lastE60 ? 'EMA20 > EMA60 (Bullish)' : 'EMA20 < EMA60 (Bearish)') : 'Daily Candlesticks';
+    subEl.textContent = `${crossTag} • EMA20: ${lastE20 ? Fin.currency(lastE20, false, currency) : '-'} • EMA60: ${lastE60 ? Fin.currency(lastE60, false, currency) : '-'} • (${currency})`;
+  }
+  if (typeof populateInlineQuickPinBar === 'function') populateInlineQuickPinBar(tabType, ticker, pm);
+
+  const isDark = document.documentElement.classList.contains('dark');
+  const isMobile = DeviceDetector.profile.effectiveMode === 'mobile';
+  const hideMoney = Fin.isPrivacyMode();
+  const holding = (portfolio.allHoldings || portfolio.activeHoldings || []).find(h => h.ticker === ticker);
+  const avgCostValue = (!hideMoney && isHoldings && holding && holding.isActive !== false && holding.avgCost > 0) ? holding.avgCost : null;
+  const wlMatch = !isHoldings ? (state?.watchlist || []).find(w => w.ticker === ticker) : null;
+  const customBuyVal = !isHoldings ? (Number(wlMatch?.customBuyPrice || pm?.customBuyPrice || 0) || null) : null;
+  const fullSellLineVal = pm?.customSellPrice || holding?.customSellPrice || pm?.recommendedSellPrice || holding?.recommendedSellPrice || null;
+  const fullStopLineVal = pm?.customStopLoss || holding?.customStopLoss || pm?.recommendedStopLoss || holding?.recommendedStopLoss || null;
+  const showVol = state?.settings?.chartShowVolume !== false;
+  const maxVol = volumes.reduce((m, v) => (v > m ? v : m), 0);
+
+  const datasets = [
+    // Transparent High/Low anchors so Y-axis auto-fits candlestick wicks tightly
+    { label: 'Daily High', data: highs, borderColor: 'transparent', backgroundColor: 'transparent', pointRadius: 0, pointHoverRadius: 0, fill: false, order: 10, _hideFromExternalLegend: true },
+    { label: 'Daily Low', data: lows, borderColor: 'transparent', backgroundColor: 'transparent', pointRadius: 0, pointHoverRadius: 0, fill: false, order: 10, _hideFromExternalLegend: true },
+    // Transparent Close anchor so crosshair & Close pill lock cleanly to daily Close
+    { label: `Daily Close (${currency})`, data: closes, _isClosePrice: true, borderColor: 'transparent', backgroundColor: 'transparent', pointRadius: 0, pointHoverRadius: 3.5, pointHoverBackgroundColor: '#10b981', pointHoverBorderColor: '#ffffff', fill: false, order: 9, _hideFromExternalLegend: true },
+    { label: 'EMA 20', data: ema20, borderColor: '#38bdf8', borderWidth: 1.8, pointRadius: 0, pointHoverRadius: 3, tension: 0.2, fill: false, order: 2, _legendStyle: 'solid' },
+    { label: 'EMA 60', data: ema60, borderColor: '#f59e0b', borderWidth: 1.9, pointRadius: 0, pointHoverRadius: 3, tension: 0.2, fill: false, order: 2, _legendStyle: 'solid' }
+  ];
+
+  if (avgCostValue && avgCostValue > 0) {
+    datasets.push({
+      label: `Avg Cost (${Fin.currency(avgCostValue, false, currency)})`,
+      data: labels.map(() => avgCostValue),
+      borderColor: '#f59e0b',
+      borderDash: [6, 4],
+      borderWidth: 1.6,
+      pointRadius: 0,
+      fill: false,
+      order: 3,
+      _legendStyle: 'dashed'
+    });
+  }
+  if (!isHoldings && customBuyVal && customBuyVal > 0) {
+    datasets.push({
+      label: `Entry Alert (${Fin.currency(customBuyVal, false, currency)})`,
+      data: labels.map(() => customBuyVal),
+      borderColor: '#38bdf8',
+      borderDash: [3, 3],
+      borderWidth: 1.8,
+      pointRadius: 0,
+      fill: false,
+      order: 3,
+      _legendStyle: 'dashed'
+    });
+  }
+  if (fullSellLineVal && fullSellLineVal > 0) {
+    datasets.push({
+      label: `Sell Target (${Fin.currency(fullSellLineVal, false, currency)})`,
+      data: labels.map(() => fullSellLineVal),
+      borderColor: '#f472b6',
+      borderDash: [3, 3],
+      borderWidth: 1.8,
+      pointRadius: 0,
+      fill: false,
+      order: 3,
+      _legendStyle: 'dashed'
+    });
+  }
+  if (fullStopLineVal && fullStopLineVal > 0) {
+    datasets.push({
+      label: `Stop Loss (${Fin.currency(fullStopLineVal, false, currency)})`,
+      data: labels.map(() => fullStopLineVal),
+      borderColor: '#b91c1c',
+      borderDash: [3, 3],
+      borderWidth: 1.8,
+      pointRadius: 0,
+      fill: false,
+      order: 3,
+      _legendStyle: 'dashed'
+    });
+  }
+  if (showVol && maxVol > 0) {
+    datasets.push({
+      type: 'bar',
+      label: 'Daily Volume',
+      data: volumes,
+      yAxisID: 'yVol',
+      backgroundColor: bars.map(b => b.close >= b.open ? (isDark ? 'rgba(16, 185, 129, 0.24)' : 'rgba(16, 185, 129, 0.20)') : (isDark ? 'rgba(244, 63, 94, 0.24)' : 'rgba(244, 63, 94, 0.20)')),
+      borderColor: bars.map(b => b.close >= b.open ? 'rgba(16, 185, 129, 0.45)' : 'rgba(244, 63, 94, 0.45)'),
+      borderWidth: 1,
+      borderRadius: 1,
+      barPercentage: 0.72,
+      categoryPercentage: 0.85,
+      order: 20,
+      _isVolume: true,
+      _legendStyle: 'vol'
+    });
+  }
+
+  const fmtCompactVol = (v) => {
+    const n = Number(v || 0);
+    if (n >= 1e9) return (n / 1e9).toFixed(2) + 'B';
+    if (n >= 1e6) return (n / 1e6).toFixed(2) + 'M';
+    if (n >= 1e3) return (n / 1e3).toFixed(1) + 'K';
+    return String(Math.round(n));
+  };
+
+  const renderDailyInspector = (idx) => {
+    if (!hoverDetailEl || bars.length === 0) return;
+    const i = Math.max(0, Math.min(bars.length - 1, Number(idx)));
+    const b = bars[i];
+    const prevC = i > 0 ? bars[i - 1].close : b.open;
+    const chgPct = prevC > 0 ? ((b.close - prevC) / prevC) * 100 : 0;
+    const chgCls = b.close >= b.open ? 'text-emerald-500' : 'text-rose-500';
+    const e20 = ema20[i];
+    const e60 = ema60[i];
+
+    const parts = [
+      `<span class="px-1.5 py-0.5 rounded bg-slate-200/80 dark:bg-slate-700/80 text-slate-900 dark:text-white font-bold">${b.date}</span>`,
+      `<span>O: <strong class="text-slate-700 dark:text-slate-200">${Fin.currency(b.open, false, currency)}</strong></span>`,
+      `<span>H: <strong class="text-emerald-500">${Fin.currency(b.high, false, currency)}</strong></span>`,
+      `<span>L: <strong class="text-rose-500">${Fin.currency(b.low, false, currency)}</strong></span>`,
+      `<span>C: <strong class="${chgCls}">${Fin.currency(b.close, false, currency)}</strong> <span class="${chgCls}">(${Fin.percent(chgPct, true)})</span></span>`
+    ];
+    if (b.volume > 0) {
+      parts.push(`<span>Vol: <strong class="text-teal-500">${fmtCompactVol(b.volume)}</strong></span>`);
+    }
+    if (e20 !== null) {
+      parts.push(`<span>EMA20: <strong class="text-sky-400">${Fin.currency(e20, false, currency)}</strong></span>`);
+    }
+    if (e60 !== null) {
+      parts.push(`<span>EMA60: <strong class="text-amber-500">${Fin.currency(e60, false, currency)}</strong></span>`);
+    }
+    if (avgCostValue && avgCostValue > 0) {
+      const cPct = ((b.close - avgCostValue) / avgCostValue) * 100;
+      parts.push(`<span>Avg Cost: <strong class="text-amber-500">${Fin.currency(avgCostValue, false, currency)}</strong> <span class="${cPct >= 0 ? 'text-emerald-500' : 'text-rose-500'}">(${Fin.percent(cPct, true)})</span></span>`);
+    }
+    hoverDetailEl.innerHTML = parts.join('');
+  };
+
+  if (charts[chartKey]) {
+    charts[chartKey].destroy();
+    charts[chartKey] = null;
+  }
+
+  const chartInstance = new Chart(canvasEl, {
+    type: 'line',
+    data: { labels, datasets },
+    options: {
+      responsive: true,
+      maintainAspectRatio: false,
+      animation: false,
+      interaction: { mode: 'index', intersect: false },
+      onClick: (evt, activeElements, chart) => {
+        if (activeElements && activeElements.length > 0) {
+          const visIdx = activeElements[0].index;
+          chart._selectedIndex = visIdx;
+          renderDailyInspector(visIdx + (chart._viewOffset || 0));
+          chart.draw();
+        }
+      },
+      scales: {
+        x: {
+          grid: { color: isDark ? 'rgba(255,255,255,0.04)' : 'rgba(0,0,0,0.04)' },
+          ticks: {
+            color: isDark ? '#94a3b8' : '#64748b',
+            font: { size: isMobile ? 9 : 10 },
+            autoSkip: true,
+            maxTicksLimit: isMobile ? 6 : 10,
+            callback: function(val) {
+              const lbl = this.getLabelForValue(val);
+              return typeof lbl === 'string' && lbl.length === 10 ? lbl.slice(5) : lbl;
+            }
+          }
+        },
+        y: {
+          grid: { color: isDark ? 'rgba(255,255,255,0.04)' : 'rgba(0,0,0,0.04)' },
+          ticks: {
+            color: isDark ? '#94a3b8' : '#64748b',
+            font: { size: isMobile ? 9 : 10 },
+            precision: 0,
+            callback: (v, i, ticks) => formatCompactYAxisCurrency(v, i, ticks, currency, false, false, false)
+          }
+        },
+        yVol: {
+          type: 'linear',
+          display: false,
+          position: 'right',
+          beginAtZero: true,
+          min: 0,
+          max: maxVol > 0 ? maxVol * 4.8 : 1,
+          grid: { display: false }
+        }
+      },
+      plugins: {
+        legend: { display: false },
+        tooltip: {
+          enabled: true,
+          mode: 'index',
+          intersect: false,
+          displayColors: false,
+          backgroundColor: 'rgba(15, 23, 42, 0.92)',
+          borderColor: 'rgba(148, 163, 184, 0.25)',
+          borderWidth: 1,
+          padding: { top: 4, bottom: 4, left: 8, right: 8 },
+          titleFont: { size: 10, weight: 'bold', family: 'ui-monospace, monospace' },
+          bodyFont: { size: 11, weight: 'bold', family: 'ui-monospace, monospace' },
+          filter: (item) => Boolean(item?.dataset?._isClosePrice),
+          callbacks: {
+            title: (items) => {
+              if (items && items.length > 0) {
+                const visIdx = items[0].dataIndex;
+                const ch = items[0].chart;
+                renderDailyInspector(visIdx + (ch?._viewOffset || 0));
+                return items[0].label || '';
+              }
+              return '';
+            },
+            label: (ctx) => Fin.currency(ctx.parsed.y, false, currency)
+          }
+        }
+      }
+    }
+  });
+
+  chartInstance._renderSig = `daily:${ticker}:${bars.length}:${isDark}:${showVol}:${hideMoney}`;
+  chartInstance._mountedTicker = ticker;
+  chartInstance._drawHorizontalPriceCrosshair = true;
+  chartInstance._selectedIndex = bars.length - 1;
+  chartInstance._renderMonthInspector = renderDailyInspector;
+  chartInstance._visibleCandles = bars.slice(defMin, defMax + 1);
+  charts[chartKey] = chartInstance;
+  renderDailyInspector(bars.length - 1);
+
+  attachTimeAxisZoomPan(chartInstance, {
+    stateKey: `${chartKey}:daily`,
+    defaultMin: defMin,
+    defaultMax: defMax,
+    resetLabel: 'Reset 3M',
+    onViewportChange: (lo, hi) => {
+      chartInstance._visibleCandles = bars.slice(lo, hi + 1);
+    }
+  });
+
+  if (legendEl) {
+    legendEl.className = 'mt-2 pt-2 border-t border-slate-100 dark:border-slate-800/80 flex flex-wrap items-center gap-3 text-[10.5px] text-slate-600 dark:text-slate-300';
+    legendEl.innerHTML = `
+      <span class="inline-flex items-center gap-1.5"><span class="w-2.5 h-3 rounded-[1px] bg-emerald-500 inline-block"></span><span class="w-2.5 h-3 rounded-[1px] bg-rose-500 inline-block"></span> Daily Candle</span>
+      <span class="inline-flex items-center gap-1.5"><span class="w-4 h-0.5 bg-sky-400 inline-block"></span> EMA 20</span>
+      <span class="inline-flex items-center gap-1.5"><span class="w-4 h-0.5 bg-amber-500 inline-block"></span> EMA 60</span>
+      ${showVol && maxVol > 0 ? '<span class="inline-flex items-center gap-1.5"><span class="w-2.5 h-2.5 rounded-sm bg-emerald-500/40 border border-emerald-500/60 inline-block"></span> Volume</span>' : ''}
+      ${avgCostValue ? `<span class="inline-flex items-center gap-1.5"><span class="w-4 border-t-2 border-dashed border-amber-500 inline-block"></span> Avg Cost</span>` : ''}
+      ${fullSellLineVal ? `<span class="inline-flex items-center gap-1.5"><span class="w-4 border-t-2 border-dotted border-pink-400 inline-block"></span> Sell Target</span>` : ''}
+      ${fullStopLineVal ? `<span class="inline-flex items-center gap-1.5"><span class="w-4 border-t-2 border-dotted border-red-700 inline-block"></span> Stop Loss</span>` : ''}
+    `;
+  }
+}
+window.renderInlineDailyCandlestickChart = renderInlineDailyCandlestickChart;
+
 window.renderInlineStockChart = renderInlineStockChart;
 window.renderAllocationChart = renderAllocationChart;
 window.renderDividendsChart = renderDividendsChart;

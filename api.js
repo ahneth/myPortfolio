@@ -975,6 +975,93 @@ var MarketAPI = {
     return this.getEmbeddedOrCachedHistory(symbol) || [];
   },
 
+  /**
+   * Fetches ~1 year of daily OHLCV bars via Cloudflare Worker raw Yahoo Finance proxy
+   * (1Y provides full 60-day warmup so EMA20 & EMA60 are accurate across the default 3M viewport).
+   */
+  async fetchDailyHistory(ticker, forceRefresh = false) {
+    const symbol = this.normalizeTicker(ticker);
+    if (!symbol) return [];
+    if (typeof window !== 'undefined' && !window._dailyHistoryCache) {
+      window._dailyHistoryCache = {};
+    }
+    const cache = (typeof window !== 'undefined') ? window._dailyHistoryCache : {};
+    const hit = cache[symbol];
+    if (!forceRefresh && hit && Array.isArray(hit.bars) && hit.bars.length > 0 && (Date.now() - hit.fetchedAt) < 10 * 60 * 1000) {
+      return hit.bars;
+    }
+
+    const workerBase = String(this.cloudflareWorkerUrl || (typeof CLOUDFLARE_WORKER_URL !== 'undefined' ? CLOUDFLARE_WORKER_URL : 'https://myportfolio-quotes.pages.dev')).replace(/\/+$/, '');
+    const hosts = ['https://query1.finance.yahoo.com', 'https://query2.finance.yahoo.com'];
+    let lastErr = null;
+
+    for (const host of hosts) {
+      try {
+        const yahooUrl = `${host}/v8/finance/chart/${encodeURIComponent(symbol)}?range=1y&interval=1d&includePrePost=false`;
+        const proxyUrl = `${workerBase}/?url=${encodeURIComponent(yahooUrl)}&_=${Date.now()}`;
+        const ctrl = new AbortController();
+        const timer = setTimeout(() => ctrl.abort(), 14000);
+        let res;
+        try {
+          res = await fetch(proxyUrl, { signal: ctrl.signal, cache: 'no-store' });
+        } finally {
+          clearTimeout(timer);
+        }
+        if (!res || !res.ok) {
+          lastErr = `HTTP ${res?.status || 'ERR'}`;
+          continue;
+        }
+        const data = await res.json();
+        const result = data?.chart?.result?.[0];
+        if (!result || !Array.isArray(result.timestamp)) {
+          lastErr = data?.chart?.error?.description || 'Empty daily chart response';
+          continue;
+        }
+        const tsArr = result.timestamp;
+        const q = result.indicators?.quote?.[0] || {};
+        const opens = q.open || [];
+        const highs = q.high || [];
+        const lows = q.low || [];
+        const closes = q.close || [];
+        const vols = q.volume || [];
+        const byDate = {};
+
+        for (let i = 0; i < tsArr.length; i++) {
+          const ts = Number(tsArr[i]);
+          const c = Number(closes[i]);
+          if (!ts || !Number.isFinite(c) || c <= 0) continue;
+          const dateStr = new Date(ts * 1000).toISOString().slice(0, 10);
+          const oRaw = Number(opens[i]);
+          const hRaw = Number(highs[i]);
+          const lRaw = Number(lows[i]);
+          const vRaw = Number(vols[i]);
+          const o = (Number.isFinite(oRaw) && oRaw > 0) ? oRaw : c;
+          const h = (Number.isFinite(hRaw) && hRaw > 0) ? Math.max(hRaw, o, c) : Math.max(o, c);
+          const l = (Number.isFinite(lRaw) && lRaw > 0) ? Math.min(lRaw, o, c) : Math.min(o, c);
+          byDate[dateStr] = {
+            date: dateStr,
+            open: Fin.round(o, 4),
+            high: Fin.round(h, 4),
+            low: Fin.round(l, 4),
+            close: Fin.round(c, 4),
+            volume: (Number.isFinite(vRaw) && vRaw >= 0) ? Math.round(vRaw) : 0
+          };
+        }
+
+        const bars = Object.values(byDate).sort((a, b) => a.date.localeCompare(b.date));
+        if (bars.length > 0) {
+          cache[symbol] = { bars, fetchedAt: Date.now() };
+          return bars;
+        }
+      } catch (err) {
+        lastErr = err?.message || String(err);
+      }
+    }
+
+    if (hit && Array.isArray(hit.bars)) return hit.bars;
+    throw new Error(lastErr || `Failed to load daily prices for ${symbol}`);
+  },
+
   async fetchCloudflareFundamentals(tickers = []) {
     const syms = Array.from(new Set(tickers.map(t => this.normalizeTicker(t)).filter(Boolean)));
     if (syms.length === 0) return { updated: 0, failed: [], workerOutdated: false };
