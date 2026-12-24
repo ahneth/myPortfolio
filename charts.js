@@ -208,9 +208,34 @@ function attachTimeAxisZoomPan(chart, opts = {}) {
     applyRange(anchor - newSpan * ratio, anchor + newSpan * (1 - ratio), false, true);
   };
 
-  if (parentEl && totalN > 4) {
+  const modeSwitchTab = opts.modeSwitchTab || null;
+  if (parentEl && (totalN > 4 || modeSwitchTab)) {
     ctrlBar = document.createElement('div');
-    ctrlBar.className = 'chart-zoom-controls absolute top-1.5 right-1.5 z-20 flex items-center gap-1 bg-slate-900/70 dark:bg-slate-900/80 backdrop-blur-sm p-0.5 rounded-lg border border-slate-600/50 shadow';
+    ctrlBar.className = 'chart-zoom-controls absolute top-1.5 right-1.5 z-20 flex items-center gap-1 bg-slate-900/75 dark:bg-slate-900/85 backdrop-blur-sm p-0.5 rounded-lg border border-slate-600/50 shadow';
+
+    if (modeSwitchTab) {
+      const activeMode = (window.inlineStockChartMode && window.inlineStockChartMode[modeSwitchTab]) || 'monthly';
+      const modeWrap = document.createElement('div');
+      modeWrap.className = 'inline-flex items-center gap-0.5 pr-1 mr-0.5 border-r border-slate-600/60';
+      [
+        { key: 'monthly', label: 'Monthly' },
+        { key: 'daily', label: 'Daily 3M' }
+      ].forEach(({ key, label }) => {
+        const b = document.createElement('button');
+        b.type = 'button';
+        b.setAttribute('data-chart-mode-btn', `${modeSwitchTab}:${key}`);
+        b.textContent = label;
+        b.className = key === activeMode
+          ? 'px-1.5 h-5 rounded text-[10px] font-bold bg-indigo-600 text-white transition'
+          : 'px-1.5 h-5 rounded text-[10px] font-semibold text-slate-300 hover:text-white hover:bg-slate-700/70 transition';
+        b.addEventListener('click', (e) => {
+          e.stopPropagation();
+          if (typeof setInlineStockChartMode === 'function') setInlineStockChartMode(key, modeSwitchTab);
+        });
+        modeWrap.appendChild(b);
+      });
+      ctrlBar.appendChild(modeWrap);
+    }
 
     zoomOutBtn = document.createElement('button');
     zoomOutBtn.type = 'button';
@@ -646,9 +671,9 @@ function syncInlineChartModeButtons(tabType) {
     const btn = document.querySelector(`[data-chart-mode-btn="${tabType}:${m}"]`);
     if (!btn) return;
     if (m === activeMode) {
-      btn.className = 'px-2 py-0.5 rounded-md bg-white dark:bg-slate-700 text-slate-900 dark:text-white shadow-sm transition';
+      btn.className = 'px-1.5 h-5 rounded text-[10px] font-bold bg-indigo-600 text-white transition';
     } else {
-      btn.className = 'px-2 py-0.5 rounded-md text-slate-500 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white transition';
+      btn.className = 'px-1.5 h-5 rounded text-[10px] font-semibold text-slate-300 hover:text-white hover:bg-slate-700/70 transition';
     }
   });
 }
@@ -2607,6 +2632,7 @@ function renderInlineStockChart(tabType) {
   charts[chartKey] = chartInstance;
   renderHoveredMonthInspector(labels.length - 1);
   attachTimeAxisZoomPan(chartInstance, {
+    modeSwitchTab: isHoldings ? 'holdings' : 'watchlist',
     defaultMin: Math.max(0, labels.length - 12),
     defaultMax: Math.max(0, labels.length - 1),
     onViewportChange: (lo, hi, fullDs) => {
@@ -3385,13 +3411,42 @@ async function renderInlineDailyCandlestickChart(tabType, ticker) {
   charts[chartKey] = chartInstance;
   renderDailyInspector(bars.length - 1);
 
+  const fitDailyYScale = (lo, hi) => {
+    let minY = Infinity;
+    let maxY = -Infinity;
+    for (let i = lo; i <= hi; i++) {
+      const b = bars[i];
+      if (b) {
+        if (b.low > 0 && b.low < minY) minY = b.low;
+        if (b.high > 0 && b.high > maxY) maxY = b.high;
+      }
+      if (ema20[i] !== null && ema20[i] > 0) {
+        if (ema20[i] < minY) minY = ema20[i];
+        if (ema20[i] > maxY) maxY = ema20[i];
+      }
+      if (ema60[i] !== null && ema60[i] > 0) {
+        if (ema60[i] < minY) minY = ema60[i];
+        if (ema60[i] > maxY) maxY = ema60[i];
+      }
+    }
+    if (Number.isFinite(minY) && Number.isFinite(maxY) && maxY > 0 && chartInstance.options?.scales?.y) {
+      const span = Math.max(maxY - minY, maxY * 0.005);
+      // Leave ~22% bottom headroom for volume bars + 10% top headroom so candles fill the pane cleanly
+      chartInstance.options.scales.y.min = Math.max(0, minY - span * 0.24);
+      chartInstance.options.scales.y.max = maxY + span * 0.10;
+    }
+  };
+  fitDailyYScale(defMin, defMax);
+
   attachTimeAxisZoomPan(chartInstance, {
+    modeSwitchTab: isHoldings ? 'holdings' : 'watchlist',
     stateKey: `${chartKey}:daily`,
     defaultMin: defMin,
     defaultMax: defMax,
     resetLabel: 'Reset 3M',
     onViewportChange: (lo, hi) => {
       chartInstance._visibleCandles = bars.slice(lo, hi + 1);
+      fitDailyYScale(lo, hi);
     }
   });
 
