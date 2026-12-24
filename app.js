@@ -297,6 +297,8 @@ async function selectStockForInlineChart(tabType, rawTicker, scrollIntoView = fa
   if (tabType === 'holdings') {
     window.__holdingsChartManuallyClosed = false;
     selectedHoldingsTicker = ticker;
+    try { localStorage.setItem('MYPORTFOLIO_LAST_HOLDINGS_TICKER', ticker); } catch (_) {}
+    if (state?.settings) { state.settings.lastHoldingsTicker = ticker; saveState(); }
     const heldItem = (portfolio?.allHoldings || portfolio?.activeHoldings || []).find(h => h.ticker === ticker);
     if (heldItem && state?.settings?.collapsedSectors) {
       const secKey = getCanonicalHoldingsSector(heldItem);
@@ -307,6 +309,8 @@ async function selectStockForInlineChart(tabType, rawTicker, scrollIntoView = fa
   } else {
     window.__watchlistChartManuallyClosed = false;
     selectedWatchlistTicker = ticker;
+    try { localStorage.setItem('MYPORTFOLIO_LAST_WATCHLIST_TICKER', ticker); } catch (_) {}
+    if (state?.settings) { state.settings.lastWatchlistTicker = ticker; saveState(); }
     renderWatchlistAndFundamentals();
     renderInlineStockChart('watchlist');
   }
@@ -628,6 +632,15 @@ function populateHistorySelector() {
     ? portfolio.allHoldings
     : (portfolio.activeHoldings || []);
   if (holdingsPool.length > 0) {
+    if (!selectedHoldingsTicker) {
+      let savedH = state?.settings?.lastHoldingsTicker || null;
+      if (!savedH) {
+        try { savedH = localStorage.getItem('MYPORTFOLIO_LAST_HOLDINGS_TICKER'); } catch (_) {}
+      }
+      if (savedH && holdingsPool.some(h => h.ticker === savedH)) {
+        selectedHoldingsTicker = savedH;
+      }
+    }
     const stillInPool = holdingsPool.some(h => h.ticker === selectedHoldingsTicker);
     if (!stillInPool && !window.__holdingsChartManuallyClosed) {
       selectedHoldingsTicker = (portfolio.activeHoldings?.[0] || holdingsPool[0]).ticker;
@@ -637,6 +650,15 @@ function populateHistorySelector() {
   }
 
   if (state.watchlist.length > 0) {
+    if (!selectedWatchlistTicker) {
+      let savedW = state?.settings?.lastWatchlistTicker || null;
+      if (!savedW) {
+        try { savedW = localStorage.getItem('MYPORTFOLIO_LAST_WATCHLIST_TICKER'); } catch (_) {}
+      }
+      if (savedW && state.watchlist.some(w => w.ticker === savedW)) {
+        selectedWatchlistTicker = savedW;
+      }
+    }
     const stillWatched = state.watchlist.some(w => w.ticker === selectedWatchlistTicker);
     if (!stillWatched && !window.__watchlistChartManuallyClosed) {
       selectedWatchlistTicker = state.watchlist[0].ticker;
