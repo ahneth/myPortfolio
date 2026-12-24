@@ -3276,6 +3276,107 @@ async function renderInlineDailyCandlestickChart(tabType, ticker) {
     });
   }
 
+  // v3.22.3: Exact-Day Buy (Blue X) & Sell (Red X) Trade Markers on Daily Candlestick Chart
+  const dailyBuyMarkerData = new Array(bars.length).fill(null);
+  const dailySellMarkerData = new Array(bars.length).fill(null);
+  const dailyBuyMetaByIdx = new Array(bars.length).fill(null);
+  const dailySellMetaByIdx = new Array(bars.length).fill(null);
+
+  if (isHoldings && Array.isArray(state?.transactions)) {
+    const dateToIdx = {};
+    labels.forEach((d, idx) => { dateToIdx[d] = idx; });
+    const buyByIdx = {};
+    const sellByIdx = {};
+
+    const resolveBarIdx = (dStr) => {
+      if (dateToIdx[dStr] !== undefined) return dateToIdx[dStr];
+      // If trade date landed on a non-trading day, snap to nearest bar within 4 calendar days
+      const tMs = new Date(dStr + 'T00:00:00Z').getTime();
+      if (!Number.isFinite(tMs)) return -1;
+      let bestIdx = -1;
+      let bestDiff = 5 * 86400 * 1000;
+      for (let i = 0; i < labels.length; i++) {
+        const bMs = new Date(labels[i] + 'T00:00:00Z').getTime();
+        const diff = Math.abs(bMs - tMs);
+        if (diff < bestDiff) {
+          bestDiff = diff;
+          bestIdx = i;
+        }
+      }
+      return bestIdx;
+    };
+
+    state.transactions.forEach(tx => {
+      if (!tx || (tx.type !== 'BUY' && tx.type !== 'SELL')) return;
+      if (MarketAPI.normalizeTicker(tx.ticker) !== ticker) return;
+      const dStr = String(tx.date || '').slice(0, 10);
+      if (dStr.length !== 10) return;
+      const idx = resolveBarIdx(dStr);
+      if (idx < 0) return;
+      const sh = Number(tx.shares || 0);
+      const px = Number(tx.price || 0);
+      const fees = Number(tx.fees || 0);
+      if (!(sh > 0) || !(px > 0)) return;
+      const bucketMap = tx.type === 'BUY' ? buyByIdx : sellByIdx;
+      if (!bucketMap[idx]) bucketMap[idx] = { shares: 0, gross: 0, amount: 0 };
+      bucketMap[idx].shares += sh;
+      bucketMap[idx].gross += sh * px;
+      bucketMap[idx].amount += (tx.type === 'BUY' ? (sh * px + fees) : (sh * px - fees));
+    });
+
+    Object.keys(buyByIdx).forEach(k => {
+      const idx = Number(k);
+      const b = buyByIdx[idx];
+      const avgPx = Fin.round(b.gross / b.shares, 4);
+      dailyBuyMarkerData[idx] = avgPx;
+      dailyBuyMetaByIdx[idx] = { avgPrice: avgPx, shares: Fin.round(b.shares, 4), amount: Fin.round(b.amount, 2) };
+    });
+    Object.keys(sellByIdx).forEach(k => {
+      const idx = Number(k);
+      const s = sellByIdx[idx];
+      const avgPx = Fin.round(s.gross / s.shares, 4);
+      dailySellMarkerData[idx] = avgPx;
+      dailySellMetaByIdx[idx] = { avgPrice: avgPx, shares: Fin.round(s.shares, 4), amount: Fin.round(s.amount, 2) };
+    });
+
+    if (dailyBuyMarkerData.some(v => v !== null)) {
+      datasets.push({
+        label: 'Buy Avg Price (Blue X)',
+        data: dailyBuyMarkerData,
+        borderColor: '#2563eb',
+        backgroundColor: '#3b82f6',
+        pointBorderColor: '#2563eb',
+        pointBackgroundColor: '#3b82f6',
+        pointStyle: 'crossRot',
+        pointBorderWidth: 3.2,
+        pointRadius: isMobile ? 7.5 : 9,
+        pointHoverRadius: isMobile ? 9.5 : 11.5,
+        pointHitRadius: 16,
+        showLine: false,
+        fill: false,
+        order: 0
+      });
+    }
+    if (dailySellMarkerData.some(v => v !== null)) {
+      datasets.push({
+        label: 'Sell Avg Price (Red X)',
+        data: dailySellMarkerData,
+        borderColor: '#ef4444',
+        backgroundColor: '#ef4444',
+        pointBorderColor: '#ef4444',
+        pointBackgroundColor: '#ef4444',
+        pointStyle: 'crossRot',
+        pointBorderWidth: 3.2,
+        pointRadius: isMobile ? 7.5 : 9,
+        pointHoverRadius: isMobile ? 9.5 : 11.5,
+        pointHitRadius: 16,
+        showLine: false,
+        fill: false,
+        order: 0
+      });
+    }
+  }
+
   const fmtCompactVol = (v) => {
     const n = Number(v || 0);
     if (n >= 1e9) return (n / 1e9).toFixed(2) + 'B';
@@ -3313,6 +3414,14 @@ async function renderInlineDailyCandlestickChart(tabType, ticker) {
     if (avgCostValue && avgCostValue > 0) {
       const cPct = ((b.close - avgCostValue) / avgCostValue) * 100;
       parts.push(`<span>Avg Cost: <strong class="text-amber-500">${Fin.currency(avgCostValue, false, currency)}</strong> <span class="${cPct >= 0 ? 'text-emerald-500' : 'text-rose-500'}">(${Fin.percent(cPct, true)})</span></span>`);
+    }
+    if (dailyBuyMetaByIdx[i]) {
+      const bm = dailyBuyMetaByIdx[i];
+      parts.push(`<span class="px-1.5 py-0.5 rounded bg-blue-500/15 text-blue-600 dark:text-blue-400 border border-blue-500/30 font-semibold">BUY @ ${Fin.currency(bm.avgPrice, false, currency)}${hideMoney ? '' : ` · ${Fin.shares(bm.shares)} sh (${Fin.currency(bm.amount, false, currency)})`}</span>`);
+    }
+    if (dailySellMetaByIdx[i]) {
+      const sm = dailySellMetaByIdx[i];
+      parts.push(`<span class="px-1.5 py-0.5 rounded bg-rose-500/15 text-rose-600 dark:text-rose-400 border border-rose-500/30 font-semibold">SELL @ ${Fin.currency(sm.avgPrice, false, currency)}${hideMoney ? '' : ` · ${Fin.shares(sm.shares)} sh (${Fin.currency(sm.amount, false, currency)})`}</span>`);
     }
     hoverDetailEl.innerHTML = parts.join('');
   };
@@ -3428,6 +3537,14 @@ async function renderInlineDailyCandlestickChart(tabType, ticker) {
         if (ema60[i] < minY) minY = ema60[i];
         if (ema60[i] > maxY) maxY = ema60[i];
       }
+      if (dailyBuyMarkerData[i] !== null && dailyBuyMarkerData[i] > 0) {
+        if (dailyBuyMarkerData[i] < minY) minY = dailyBuyMarkerData[i];
+        if (dailyBuyMarkerData[i] > maxY) maxY = dailyBuyMarkerData[i];
+      }
+      if (dailySellMarkerData[i] !== null && dailySellMarkerData[i] > 0) {
+        if (dailySellMarkerData[i] < minY) minY = dailySellMarkerData[i];
+        if (dailySellMarkerData[i] > maxY) maxY = dailySellMarkerData[i];
+      }
     }
     if (Number.isFinite(minY) && Number.isFinite(maxY) && maxY > 0 && chartInstance.options?.scales?.y) {
       const span = Math.max(maxY - minY, maxY * 0.005);
@@ -3460,6 +3577,8 @@ async function renderInlineDailyCandlestickChart(tabType, ticker) {
       ${avgCostValue ? `<span class="inline-flex items-center gap-1.5"><span class="w-4 border-t-2 border-dashed border-amber-500 inline-block"></span> Avg Cost</span>` : ''}
       ${fullSellLineVal ? `<span class="inline-flex items-center gap-1.5"><span class="w-4 border-t-2 border-dotted border-pink-400 inline-block"></span> Sell Target</span>` : ''}
       ${fullStopLineVal ? `<span class="inline-flex items-center gap-1.5"><span class="w-4 border-t-2 border-dotted border-red-700 inline-block"></span> Stop Loss</span>` : ''}
+      ${dailyBuyMarkerData.some(v => v !== null) ? `<span class="inline-flex items-center gap-1"><i class="fa-solid fa-xmark text-blue-500 font-bold"></i> Buy</span>` : ''}
+      ${dailySellMarkerData.some(v => v !== null) ? `<span class="inline-flex items-center gap-1"><i class="fa-solid fa-xmark text-rose-500 font-bold"></i> Sell</span>` : ''}
     `;
   }
 }
