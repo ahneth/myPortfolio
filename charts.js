@@ -2456,53 +2456,50 @@ function renderInlineStockChart(tabType) {
     const curYm = new Date().toISOString().slice(0, 7);
     const mtdTag = (safeIdx === labels.length - 1 && mKey === curYm) ? ' (MTD)' : '';
 
-    const parts = [];
-    parts.push(`<span class="px-1.5 py-0.5 rounded bg-slate-200/80 dark:bg-slate-700/80 text-slate-800 dark:text-white font-bold">${mKey}</span>`);
-    parts.push(`<span>Close: <strong class="text-slate-900 dark:text-white">${Fin.currency(cVal, false, currency)}</strong>${momChgPct !== null ? ` <span class="${momChgPct >= 0 ? 'text-emerald-500' : 'text-rose-500'} font-semibold">(${Fin.percent(momChgPct, true)})</span>` : ''}</span>`);
-    if (hVal > 0 && lVal > 0) {
-      parts.push(`<span>H/L: <strong class="text-emerald-600 dark:text-emerald-400">${Fin.currency(hVal, false, currency)}</strong> / <strong class="text-rose-500">${Fin.currency(lVal, false, currency)}</strong></span>`);
-    }
     const fmtV = formatCompactVol(vVal);
-    if (fmtV) {
-      parts.push(`<span>Vol${mtdTag}: <strong class="text-teal-600 dark:text-teal-400">${fmtV}</strong></span>`);
-    }
-
-    // Active overlays at this month index (3M SMA, 12M Reg Channel)
     const smaDs = datasets.find(d => d.label === '3M SMA');
-    if (smaDs && Number.isFinite(Number(smaDs.data?.[safeIdx]))) {
-      parts.push(`<span>3M SMA: <strong class="text-sky-500">${Fin.currency(smaDs.data[safeIdx], false, currency)}</strong></span>`);
-    }
-    const regUpDs = datasets.find(d => String(d.label || '').startsWith('12M Reg Upper'));
-    const regLoDs = datasets.find(d => String(d.label || '').startsWith('12M Reg Lower'));
-    if (regUpDs && regLoDs && regUpDs.data?.[safeIdx] != null && regLoDs.data?.[safeIdx] != null) {
-      parts.push(`<span>12M Reg: <strong class="text-purple-500">${Fin.currency(regLoDs.data[safeIdx], false, currency)}&ndash;${Fin.currency(regUpDs.data[safeIdx], false, currency)}</strong></span>`);
-    }
-    if (isHoldings && avgCostValue > 0 && !Fin.isPrivacyMode()) {
-      const cushionPct = ((cVal - avgCostValue) / avgCostValue) * 100;
-      parts.push(`<span>Avg Cost: <strong class="text-amber-500">${Fin.currency(avgCostValue, false, currency)}</strong> <span class="${cushionPct >= 0 ? 'text-emerald-500' : 'text-rose-500'}">(${Fin.percent(cushionPct, true)})</span></span>`);
-    }
+    const smaVal = (smaDs && Number.isFinite(Number(smaDs.data?.[safeIdx]))) ? Number(smaDs.data[safeIdx]) : null;
+    const isPriv = Fin.isPrivacyMode();
 
-    // Ex-Dividend marker for this month
+    const badges = [];
     const divDs = datasets.find(d => d._divByMonth);
     const dm = divDs?._divByMonth?.[mKey];
     if (dm) {
       const perSh = dm.amount > 0 ? `${Fin.currency(dm.amount, false, currency)}/sh` : '';
-      const payout = (!Fin.isPrivacyMode() && dm.loggedTotal > 0) ? ` · ${Fin.currency(dm.loggedTotal, false, currency)}` : '';
-      parts.push(`<span class="px-1.5 py-0.5 rounded bg-cyan-500/15 text-cyan-600 dark:text-cyan-400 border border-cyan-500/30 font-semibold">Div: ${perSh}${payout}</span>`);
+      const payout = (!isPriv && dm.loggedTotal > 0) ? ` · ${Fin.currency(dm.loggedTotal, false, currency)}` : '';
+      badges.push(`<span class="px-1.5 py-0.5 rounded bg-cyan-500/15 text-cyan-600 dark:text-cyan-400 border border-cyan-500/30 font-semibold">Div: ${perSh}${payout}</span>`);
     }
-
-    // Buy / Sell trade markers for this month
-    const isPriv = Fin.isPrivacyMode();
     if (buyMetaByIndex[safeIdx]) {
       const bm = buyMetaByIndex[safeIdx];
-      parts.push(`<span class="px-1.5 py-0.5 rounded bg-blue-500/15 text-blue-600 dark:text-blue-400 border border-blue-500/30 font-semibold">BUY @ ${Fin.currency(bm.avgPrice, false, currency)}${isPriv ? '' : ` · ${Fin.shares(bm.shares)} sh (${Fin.currency(bm.amount, false, currency)})`}</span>`);
+      badges.push(`<span class="px-1.5 py-0.5 rounded bg-blue-500/15 text-blue-600 dark:text-blue-400 border border-blue-500/30 font-semibold">BUY @ ${Fin.currency(bm.avgPrice, false, currency)}${isPriv ? '' : ` · ${Fin.shares(bm.shares)} sh (${Fin.currency(bm.amount, false, currency)})`}</span>`);
     }
     if (sellMetaByIndex[safeIdx]) {
       const sm = sellMetaByIndex[safeIdx];
-      parts.push(`<span class="px-1.5 py-0.5 rounded bg-rose-500/15 text-rose-600 dark:text-rose-400 border border-rose-500/30 font-semibold">SELL @ ${Fin.currency(sm.avgPrice, false, currency)}${isPriv ? '' : ` · ${Fin.shares(sm.shares)} sh (${Fin.currency(sm.amount, false, currency)})`}</span>`);
+      badges.push(`<span class="px-1.5 py-0.5 rounded bg-rose-500/15 text-rose-600 dark:text-rose-400 border border-rose-500/30 font-semibold">SELL @ ${Fin.currency(sm.avgPrice, false, currency)}${isPriv ? '' : ` · ${Fin.shares(sm.shares)} sh (${Fin.currency(sm.amount, false, currency)})`}</span>`);
     }
 
-    hoverDetailEl.innerHTML = parts.join('');
+    const avgCostHtml = (isHoldings && avgCostValue > 0 && !isPriv)
+      ? (() => {
+          const cushionPct = ((cVal - avgCostValue) / avgCostValue) * 100;
+          return `<strong class="text-amber-500">${Fin.currency(avgCostValue, false, currency)}</strong> <span class="${cushionPct >= 0 ? 'text-emerald-500' : 'text-rose-500'}">(${Fin.percent(cushionPct, true)})</span>`;
+        })()
+      : '<span class="text-slate-400">&mdash;</span>';
+
+    hoverDetailEl.innerHTML = `
+      <div class="w-full space-y-1">
+        <div class="flex flex-wrap items-center gap-1.5">
+          <span class="px-1.5 py-0.5 rounded bg-slate-200/80 dark:bg-slate-700/80 text-slate-800 dark:text-white font-bold">${mKey}</span>
+          ${badges.join('')}
+        </div>
+        <div class="grid grid-cols-2 gap-x-3 sm:gap-x-6 gap-y-0.5 text-[11px] leading-snug">
+          <div class="truncate">Close: <strong class="text-slate-900 dark:text-white">${Fin.currency(cVal, false, currency)}</strong>${momChgPct !== null ? ` <span class="${momChgPct >= 0 ? 'text-emerald-500' : 'text-rose-500'} font-semibold">(${Fin.percent(momChgPct, true)})</span>` : ''}</div>
+          <div class="truncate">3M SMA: ${smaVal !== null ? `<strong class="text-sky-500">${Fin.currency(smaVal, false, currency)}</strong>` : '<span class="text-slate-400">&mdash;</span>'}</div>
+          <div class="truncate">Low: ${lVal > 0 ? `<strong class="text-rose-500">${Fin.currency(lVal, false, currency)}</strong>` : '<span class="text-slate-400">&mdash;</span>'}</div>
+          <div class="truncate">Vol${mtdTag}: ${fmtV ? `<strong class="text-teal-600 dark:text-teal-400">${fmtV}</strong>` : '<span class="text-slate-400">&mdash;</span>'}</div>
+          <div class="truncate">High: ${hVal > 0 ? `<strong class="text-emerald-600 dark:text-emerald-400">${Fin.currency(hVal, false, currency)}</strong>` : '<span class="text-slate-400">&mdash;</span>'}</div>
+          <div class="truncate">Avg Cost: ${avgCostHtml}</div>
+        </div>
+      </div>`;
   };
 
   const renderSig = JSON.stringify({
@@ -3395,35 +3392,40 @@ async function renderInlineDailyCandlestickChart(tabType, ticker) {
     const e20 = ema20[i];
     const e60 = ema60[i];
 
-    const parts = [
-      `<span class="px-1.5 py-0.5 rounded bg-slate-200/80 dark:bg-slate-700/80 text-slate-900 dark:text-white font-bold">${b.date}</span>`,
-      `<span>O: <strong class="text-slate-700 dark:text-slate-200">${Fin.currency(b.open, false, currency)}</strong></span>`,
-      `<span>H: <strong class="text-emerald-500">${Fin.currency(b.high, false, currency)}</strong></span>`,
-      `<span>L: <strong class="text-rose-500">${Fin.currency(b.low, false, currency)}</strong></span>`,
-      `<span>C: <strong class="${chgCls}">${Fin.currency(b.close, false, currency)}</strong> <span class="${chgCls}">(${Fin.percent(chgPct, true)})</span></span>`
-    ];
-    if (b.volume > 0) {
-      parts.push(`<span>Vol: <strong class="text-teal-500">${fmtCompactVol(b.volume)}</strong></span>`);
-    }
-    if (e20 !== null) {
-      parts.push(`<span>EMA20: <strong class="text-sky-400">${Fin.currency(e20, false, currency)}</strong></span>`);
-    }
-    if (e60 !== null) {
-      parts.push(`<span>EMA60: <strong class="text-amber-500">${Fin.currency(e60, false, currency)}</strong></span>`);
-    }
-    if (avgCostValue && avgCostValue > 0) {
-      const cPct = ((b.close - avgCostValue) / avgCostValue) * 100;
-      parts.push(`<span>Avg Cost: <strong class="text-amber-500">${Fin.currency(avgCostValue, false, currency)}</strong> <span class="${cPct >= 0 ? 'text-emerald-500' : 'text-rose-500'}">(${Fin.percent(cPct, true)})</span></span>`);
-    }
+    const badges = [];
     if (dailyBuyMetaByIdx[i]) {
       const bm = dailyBuyMetaByIdx[i];
-      parts.push(`<span class="px-1.5 py-0.5 rounded bg-blue-500/15 text-blue-600 dark:text-blue-400 border border-blue-500/30 font-semibold">BUY @ ${Fin.currency(bm.avgPrice, false, currency)}${hideMoney ? '' : ` · ${Fin.shares(bm.shares)} sh (${Fin.currency(bm.amount, false, currency)})`}</span>`);
+      badges.push(`<span class="px-1.5 py-0.5 rounded bg-blue-500/15 text-blue-600 dark:text-blue-400 border border-blue-500/30 font-semibold">BUY @ ${Fin.currency(bm.avgPrice, false, currency)}${hideMoney ? '' : ` · ${Fin.shares(bm.shares)} sh (${Fin.currency(bm.amount, false, currency)})`}</span>`);
     }
     if (dailySellMetaByIdx[i]) {
       const sm = dailySellMetaByIdx[i];
-      parts.push(`<span class="px-1.5 py-0.5 rounded bg-rose-500/15 text-rose-600 dark:text-rose-400 border border-rose-500/30 font-semibold">SELL @ ${Fin.currency(sm.avgPrice, false, currency)}${hideMoney ? '' : ` · ${Fin.shares(sm.shares)} sh (${Fin.currency(sm.amount, false, currency)})`}</span>`);
+      badges.push(`<span class="px-1.5 py-0.5 rounded bg-rose-500/15 text-rose-600 dark:text-rose-400 border border-rose-500/30 font-semibold">SELL @ ${Fin.currency(sm.avgPrice, false, currency)}${hideMoney ? '' : ` · ${Fin.shares(sm.shares)} sh (${Fin.currency(sm.amount, false, currency)})`}</span>`);
     }
-    hoverDetailEl.innerHTML = parts.join('');
+
+    const avgCostHtml = (avgCostValue && avgCostValue > 0 && !hideMoney)
+      ? (() => {
+          const cPct = ((b.close - avgCostValue) / avgCostValue) * 100;
+          return `<strong class="text-amber-500">${Fin.currency(avgCostValue, false, currency)}</strong> <span class="${cPct >= 0 ? 'text-emerald-500' : 'text-rose-500'}">(${Fin.percent(cPct, true)})</span>`;
+        })()
+      : '<span class="text-slate-400">&mdash;</span>';
+
+    hoverDetailEl.innerHTML = `
+      <div class="w-full space-y-1">
+        <div class="flex flex-wrap items-center gap-1.5">
+          <span class="px-1.5 py-0.5 rounded bg-slate-200/80 dark:bg-slate-700/80 text-slate-900 dark:text-white font-bold">${b.date}</span>
+          ${badges.join('')}
+        </div>
+        <div class="grid grid-cols-2 gap-x-3 sm:gap-x-6 gap-y-0.5 text-[11px] leading-snug">
+          <div class="truncate">Open: <strong class="text-slate-700 dark:text-slate-200">${Fin.currency(b.open, false, currency)}</strong></div>
+          <div class="truncate">EMA20: ${e20 !== null ? `<strong class="text-sky-400">${Fin.currency(e20, false, currency)}</strong>` : '<span class="text-slate-400">&mdash;</span>'}</div>
+          <div class="truncate">Low: <strong class="text-rose-500">${Fin.currency(b.low, false, currency)}</strong></div>
+          <div class="truncate">EMA60: ${e60 !== null ? `<strong class="text-amber-500">${Fin.currency(e60, false, currency)}</strong>` : '<span class="text-slate-400">&mdash;</span>'}</div>
+          <div class="truncate">High: <strong class="text-emerald-500">${Fin.currency(b.high, false, currency)}</strong></div>
+          <div class="truncate">Vol: ${b.volume > 0 ? `<strong class="text-teal-500">${fmtCompactVol(b.volume)}</strong>` : '<span class="text-slate-400">&mdash;</span>'}</div>
+          <div class="truncate">Close: <strong class="${chgCls}">${Fin.currency(b.close, false, currency)}</strong> <span class="${chgCls}">(${Fin.percent(chgPct, true)})</span></div>
+          <div class="truncate">Avg Cost: ${avgCostHtml}</div>
+        </div>
+      </div>`;
   };
 
   if (charts[chartKey]) {
