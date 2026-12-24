@@ -2478,11 +2478,16 @@ function renderInlineStockChart(tabType) {
       badges.push(`<span class="px-1.5 py-0.5 rounded bg-rose-500/15 text-rose-600 dark:text-rose-400 border border-rose-500/30 font-semibold">SELL @ ${Fin.currency(sm.avgPrice, false, currency)}${isPriv ? '' : ` · ${Fin.shares(sm.shares)} sh (${Fin.currency(sm.amount, false, currency)})`}</span>`);
     }
 
-    const avgCostHtml = (isHoldings && avgCostValue > 0 && !isPriv)
-      ? (() => {
-          const cushionPct = ((cVal - avgCostValue) / avgCostValue) * 100;
-          return `<strong class="text-amber-500">${Fin.currency(avgCostValue, false, currency)}</strong> <span class="${cushionPct >= 0 ? 'text-emerald-500' : 'text-rose-500'}">(${Fin.percent(cushionPct, true)})</span>`;
-        })()
+    const hasAvg = Boolean(isHoldings && avgCostValue > 0 && !isPriv);
+    const cushionPct = hasAvg ? ((cVal - avgCostValue) / avgCostValue) * 100 : null;
+    const avgCostHtml = hasAvg
+      ? `<strong class="text-amber-500">${Fin.currency(avgCostValue, false, currency)}</strong>`
+      : '<span class="text-slate-400">&mdash;</span>';
+    const ttlChgHtml = cushionPct !== null
+      ? `<strong class="${cushionPct >= 0 ? 'text-emerald-500' : 'text-rose-500'}">${Fin.percent(cushionPct, true)}</strong>`
+      : '<span class="text-slate-400">&mdash;</span>';
+    const momChgHtml = momChgPct !== null
+      ? `<strong class="${momChgPct >= 0 ? 'text-emerald-500' : 'text-rose-500'}">${Fin.percent(momChgPct, true)}</strong>`
       : '<span class="text-slate-400">&mdash;</span>';
 
     hoverDetailEl.innerHTML = `
@@ -2492,12 +2497,14 @@ function renderInlineStockChart(tabType) {
           ${badges.join('')}
         </div>
         <div class="grid grid-cols-2 gap-x-3 sm:gap-x-6 gap-y-0.5 text-[11px] leading-snug">
-          <div class="truncate">Close: <strong class="text-slate-900 dark:text-white">${Fin.currency(cVal, false, currency)}</strong>${momChgPct !== null ? ` <span class="${momChgPct >= 0 ? 'text-emerald-500' : 'text-rose-500'} font-semibold">(${Fin.percent(momChgPct, true)})</span>` : ''}</div>
-          <div class="truncate">3M SMA: ${smaVal !== null ? `<strong class="text-sky-500">${Fin.currency(smaVal, false, currency)}</strong>` : '<span class="text-slate-400">&mdash;</span>'}</div>
-          <div class="truncate">Low: ${lVal > 0 ? `<strong class="text-rose-500">${Fin.currency(lVal, false, currency)}</strong>` : '<span class="text-slate-400">&mdash;</span>'}</div>
-          <div class="truncate">Vol${mtdTag}: ${fmtV ? `<strong class="text-teal-600 dark:text-teal-400">${fmtV}</strong>` : '<span class="text-slate-400">&mdash;</span>'}</div>
-          <div class="truncate">High: ${hVal > 0 ? `<strong class="text-emerald-600 dark:text-emerald-400">${Fin.currency(hVal, false, currency)}</strong>` : '<span class="text-slate-400">&mdash;</span>'}</div>
+          <div class="truncate">Close: <strong class="text-slate-900 dark:text-white">${Fin.currency(cVal, false, currency)}</strong></div>
           <div class="truncate">Avg Cost: ${avgCostHtml}</div>
+          <div class="truncate">1M Chg: ${momChgHtml}</div>
+          <div class="truncate">Ttl Chg: ${ttlChgHtml}</div>
+          <div class="truncate">Low: ${lVal > 0 ? `<strong class="text-rose-500">${Fin.currency(lVal, false, currency)}</strong>` : '<span class="text-slate-400">&mdash;</span>'}</div>
+          <div class="truncate">3M SMA: ${smaVal !== null ? `<strong class="text-sky-500">${Fin.currency(smaVal, false, currency)}</strong>` : '<span class="text-slate-400">&mdash;</span>'}</div>
+          <div class="truncate">High: ${hVal > 0 ? `<strong class="text-emerald-600 dark:text-emerald-400">${Fin.currency(hVal, false, currency)}</strong>` : '<span class="text-slate-400">&mdash;</span>'}</div>
+          <div class="truncate">Vol${mtdTag}: ${fmtV ? `<strong class="text-teal-600 dark:text-teal-400">${fmtV}</strong>` : '<span class="text-slate-400">&mdash;</span>'}</div>
         </div>
       </div>`;
   };
@@ -3402,12 +3409,15 @@ async function renderInlineDailyCandlestickChart(tabType, ticker) {
       badges.push(`<span class="px-1.5 py-0.5 rounded bg-rose-500/15 text-rose-600 dark:text-rose-400 border border-rose-500/30 font-semibold">SELL @ ${Fin.currency(sm.avgPrice, false, currency)}${hideMoney ? '' : ` · ${Fin.shares(sm.shares)} sh (${Fin.currency(sm.amount, false, currency)})`}</span>`);
     }
 
-    const avgCostHtml = (avgCostValue && avgCostValue > 0 && !hideMoney)
-      ? (() => {
-          const cPct = ((b.close - avgCostValue) / avgCostValue) * 100;
-          return `<strong class="text-amber-500">${Fin.currency(avgCostValue, false, currency)}</strong> <span class="${cPct >= 0 ? 'text-emerald-500' : 'text-rose-500'}">(${Fin.percent(cPct, true)})</span>`;
-        })()
+    const hasAvg = Boolean(avgCostValue && avgCostValue > 0 && !hideMoney);
+    const cPct = hasAvg ? ((b.close - avgCostValue) / avgCostValue) * 100 : null;
+    const avgCostHtml = hasAvg
+      ? `<strong class="text-amber-500">${Fin.currency(avgCostValue, false, currency)}</strong>`
       : '<span class="text-slate-400">&mdash;</span>';
+    const ttlChgHtml = cPct !== null
+      ? `<strong class="${cPct >= 0 ? 'text-emerald-500' : 'text-rose-500'}">${Fin.percent(cPct, true)}</strong>`
+      : '<span class="text-slate-400">&mdash;</span>';
+    const dayChgCls = chgPct >= 0 ? 'text-emerald-500' : 'text-rose-500';
 
     hoverDetailEl.innerHTML = `
       <div class="w-full space-y-1">
@@ -3416,14 +3426,16 @@ async function renderInlineDailyCandlestickChart(tabType, ticker) {
           ${badges.join('')}
         </div>
         <div class="grid grid-cols-2 gap-x-3 sm:gap-x-6 gap-y-0.5 text-[11px] leading-snug">
+          <div class="truncate">Close: <strong class="${chgCls}">${Fin.currency(b.close, false, currency)}</strong></div>
+          <div class="truncate">Avg Cost: ${avgCostHtml}</div>
+          <div class="truncate">1D Chg: <strong class="${dayChgCls}">${Fin.percent(chgPct, true)}</strong></div>
+          <div class="truncate">Ttl Chg: ${ttlChgHtml}</div>
           <div class="truncate">Open: <strong class="text-slate-700 dark:text-slate-200">${Fin.currency(b.open, false, currency)}</strong></div>
           <div class="truncate">EMA20: ${e20 !== null ? `<strong class="text-sky-400">${Fin.currency(e20, false, currency)}</strong>` : '<span class="text-slate-400">&mdash;</span>'}</div>
           <div class="truncate">Low: <strong class="text-rose-500">${Fin.currency(b.low, false, currency)}</strong></div>
           <div class="truncate">EMA60: ${e60 !== null ? `<strong class="text-amber-500">${Fin.currency(e60, false, currency)}</strong>` : '<span class="text-slate-400">&mdash;</span>'}</div>
           <div class="truncate">High: <strong class="text-emerald-500">${Fin.currency(b.high, false, currency)}</strong></div>
           <div class="truncate">Vol: ${b.volume > 0 ? `<strong class="text-teal-500">${fmtCompactVol(b.volume)}</strong>` : '<span class="text-slate-400">&mdash;</span>'}</div>
-          <div class="truncate">Close: <strong class="${chgCls}">${Fin.currency(b.close, false, currency)}</strong> <span class="${chgCls}">(${Fin.percent(chgPct, true)})</span></div>
-          <div class="truncate">Avg Cost: ${avgCostHtml}</div>
         </div>
       </div>`;
   };

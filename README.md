@@ -1,6 +1,6 @@
 # myPortfolio
 
-> **Version**: `v3.22.5` (`20261224_1302`) · **Cloudflare Worker**: `v3.19.1` · **Live App**: [ahneth.github.io/myPortfolio](https://ahneth.github.io/myPortfolio/index.html)
+> **Version**: `v3.22.6` (`20261224_1454`) · **Cloudflare Worker**: `v3.19.1` · **Live App**: [ahneth.github.io/myPortfolio](https://ahneth.github.io/myPortfolio/index.html)
 
 **myPortfolio** is a personal, zero-build, multi-currency stock & ETF portfolio tracker, dividend analyzer, and valuation workbench designed as a mobile-first dark obsidian FinTech Progressive Web App (PWA) hosted on GitHub Pages and backed by a unified Cloudflare Pages Worker.
 
@@ -74,6 +74,7 @@ Deployed at `https://myportfolio-quotes.pages.dev`, providing:
 
 ## Changelog
 
+- **v3.22.6 (`20261224_1454`)**: Split 1D/1M Change and Total Change onto dedicated rows in the 2-column Holdings & Watchlist chart inspector grids so percentages never truncate on mobile.
 - **v3.22.5 (`20261224_1302`)**: Standardized Holdings & Watchlist below-chart inspector strips into fixed 2-column grids under the period header (Daily: Open/Low/High/Close + EMA20/EMA60/Vol/Avg Cost; Monthly: Close/Low/High + 3M SMA/Vol/Avg Cost) to prevent layout jumping; added root `README.md` with release changelog.
 - **v3.22.4 (`20261224_0932`)**: Persist last selected Holdings and Watchlist chart tickers across reloads (`localStorage` + `state.settings`).
 - **v3.22.3 (`20261224_0858`)**: Added exact-day Buy (Blue X) and Sell (Red X) trade markers and docked inspector pills on the Daily 3M candlestick chart.
